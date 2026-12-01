@@ -14,9 +14,9 @@ jobs:
   windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -33,9 +33,9 @@ jobs:
       - name: Smoke-test helper
         shell: pwsh
         run: |
-          $out = '{"id":1,"cmd":"ping"}' | ./native/bin/KickBackHelper.exe
+          $out = ('{"id":1,"cmd":"ping"}' | ./native/bin/KickBackHelper.exe) -join "`n"
           Write-Host $out
-          if ($out -notmatch 'pong') { throw 'Helper neodpovedá' }
+          if ($out -notmatch '"data":"pong"') { throw 'Helper neodpovedá' }
 
       - name: Package
         run: npx electron-builder --win --publish never
