@@ -1,0 +1,64 @@
+{
+  "name": "kickback",
+  "productName": "KickBack",
+  "version": "0.1.0",
+  "description": "Gauč režim pre PC: herný launcher v štýle konzoly a prepínanie na projektor jedným tlačidlom. Od WheresTheApp.",
+  "main": "main.js",
+  "author": "Alex (WheresTheApp)",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "build:native": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-native.ps1",
+    "dist": "npm run build:native && electron-builder --win",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "com.wherestheapp.kickback",
+    "productName": "KickBack",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "src/**/*",
+      "assets/**/*",
+      "!src/renderer/**/mock.js"
+    ],
+    "extraResources": [
+      {
+        "from": "native/bin/KickBackHelper.exe",
+        "to": "KickBackHelper.exe"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "KickBack-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "KickBack-${version}-portable.${ext}"
+    }
+  }
+}

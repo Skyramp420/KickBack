@@ -1,0 +1,57 @@
+name: Build KickBack
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Test
+        run: npm test
+
+      - name: Compile native helper (csc.exe from Windows)
+        shell: pwsh
+        run: ./scripts/build-native.ps1
+
+      - name: Smoke-test helper
+        shell: pwsh
+        run: |
+          $out = '{"id":1,"cmd":"ping"}' | ./native/bin/KickBackHelper.exe
+          Write-Host $out
+          if ($out -notmatch 'pong') { throw 'Helper neodpovedá' }
+
+      - name: Package
+        run: npx electron-builder --win --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KickBack-windows
+          path: |
+            dist/*.exe
+          if-no-files-found: error
+
+      - name: GitHub Release (on version tag)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.exe
+          generate_release_notes: true

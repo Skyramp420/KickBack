@@ -1,0 +1,101 @@
+/* KickBack — Čistá (WheresTheApp) tokens, tuned for a TV/projector: dark, glass, big type. */
+@font-face {
+  font-family: 'Inter Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url(../../../assets/fonts/inter-latin-wght-normal.woff2) format('woff2-variations');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Inter Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url(../../../assets/fonts/inter-latin-ext-wght-normal.woff2) format('woff2-variations');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+:root {
+  color-scheme: dark;
+  --display: 'Inter Variable', 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
+  --body: 'Inter Variable', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --tc: 'Cascadia Mono', 'JetBrains Mono', Consolas, ui-monospace, monospace;
+
+  --accent: #ff9f0a;
+  --accent-ink: #1d1d1f;
+  --bg: #08080a;
+  --text: #f5f5f7;
+  --muted: #c7c7cc;
+  --faint: #8e8e93;
+  --mint: #30d158;
+  --amber: #ffb340;
+  --rec: #ff453a;
+  --blue: #0a84ff;
+
+  /* glass */
+  --glass: rgba(255, 255, 255, 0.075);
+  --glass-strong: rgba(255, 255, 255, 0.13);
+  --glass-edge: inset 0 0 0 1px rgba(255, 255, 255, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  --glass-blur: blur(36px) saturate(1.8);
+  --lift: 0 24px 60px rgba(0, 0, 0, 0.42);
+
+  --spring: cubic-bezier(.32, 1.25, .5, 1);
+  --glide: cubic-bezier(.2, .9, .25, 1);
+  --ease: cubic-bezier(.25, .1, .25, 1);
+
+  /* everything scales with the screen: designed at 1920×1080, crisp on 4K */
+  font-size: calc(100vw / 1920 * 16);
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); }
+body {
+  font: 400 1rem/1.45 var(--body);
+  letter-spacing: -0.003em;
+  font-feature-settings: 'cv11', 'ss01';
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  cursor: default;
+}
+button, input { font: inherit; color: inherit; }
+button { border: 0; background: none; cursor: pointer; padding: 0; }
+img { -webkit-user-drag: none; }
+
+.glass {
+  background: var(--glass);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-edge), var(--lift);
+}
+
+.hint { display: inline-flex; align-items: center; gap: .55rem; }
+.btn-glyph {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 1.65rem; height: 1.65rem; padding: 0 .35rem; border-radius: .85rem;
+  font: 800 .8rem/1 var(--body); color: #08080a;
+}
+.g-a { background: var(--mint); }
+.g-b { background: var(--rec); }
+.g-x { background: var(--blue); }
+.g-y { background: var(--amber); }
+.g-n { background: rgba(255, 255, 255, .2); color: var(--text); }
+
+/* Focus = the PS-style white ring. Gamepad and keyboard both move a real focus. */
+.focusable { outline: none; }
+.focusable:focus-visible { outline: none; }
+
+/* Pause everything when the window is not on screen (saves GPU while gaming). */
+body.paused *, body.paused *::before, body.paused *::after { animation-play-state: paused !important; }
+body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after { animation: none !important; transition-duration: .01s !important; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition-duration: .01s !important; }
+}
+
+.toast {
+  position: fixed; left: 50%; bottom: 7rem; transform: translate(-50%, 1rem) scale(.96); opacity: 0;
+  padding: .9rem 1.5rem; border-radius: 1.2rem; font-weight: 600; font-size: 1.05rem;
+  background: rgba(44, 44, 46, .78); backdrop-filter: var(--glass-blur); box-shadow: var(--glass-edge), var(--lift);
+  transition: opacity .3s var(--ease), transform .45s var(--spring); z-index: 100; pointer-events: none;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0) scale(1); }

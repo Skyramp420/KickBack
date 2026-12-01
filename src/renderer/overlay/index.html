@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' kbimg: https: data:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'">
+<title>KickBack overlay</title>
+<link rel="stylesheet" href="../shared/base.css">
+<link rel="stylesheet" href="overlay.css">
+</head>
+<body>
+<div class="scrim"></div>
+
+<header class="status">
+  <div class="now">
+    <span class="o-clock" id="oClock">--:--</span>
+    <div class="o-game">
+      <b id="oGame">KickBack</b>
+      <span id="oSession"></span>
+    </div>
+  </div>
+  <div class="stats" id="stats">
+    <div class="stat glass" id="stGpu"><small>GPU</small><b>–</b><i><u></u></i><em></em></div>
+    <div class="stat glass" id="stVram"><small>VRAM</small><b>–</b><i><u></u></i><em></em></div>
+    <div class="stat glass" id="stCpu"><small>CPU</small><b>–</b><i><u></u></i><em></em></div>
+    <div class="stat glass" id="stRam"><small>RAM</small><b>–</b><i><u></u></i><em></em></div>
+  </div>
+</header>
+
+<section class="center glass" id="center">
+  <div class="actions" id="actions">
+    <button class="act focusable" data-act="resume">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9.5-5.5z" fill="currentColor"/></svg>
+      <b>Späť do hry</b><span>B</span>
+    </button>
+    <button class="act focusable" data-act="home">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 7.2L8 2.5l5.5 4.7V13a.8.8 0 0 1-.8.8H10V9.8H6v4H3.3a.8.8 0 0 1-.8-.8z"/></svg>
+      <b>KickBack</b><span>Domov</span>
+    </button>
+    <button class="act focusable" data-act="mic" id="actMic">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><rect x="5.5" y="1.8" width="5" height="8" rx="2.5"/><path d="M3 7.8a5 5 0 0 0 10 0M8 12.8v1.7"/><path class="slash" d="M2.5 2.5l11 11"/></svg>
+      <b id="micLabel">Mikrofón</b><span id="micState">Zapnutý</span>
+    </button>
+    <button class="act focusable" data-act="mode" id="actMode">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="1.8" y="4.5" width="12.4" height="7" rx="2"/><circle cx="10.5" cy="8" r="1.7"/><path d="M4 8h2.5"/></svg>
+      <b id="modeLabel">Vrátiť stôl</b><span id="modeSub">Režim projektora</span>
+    </button>
+    <button class="act focusable danger" data-act="quit" id="actQuit">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+      <b id="quitLabel">Ukončiť hru</b><span id="quitSub">Bez uloženia</span>
+    </button>
+  </div>
+  <footer class="o-hints">
+    <span class="hint"><span class="btn-glyph g-a">A</span>Vybrať</span>
+    <span class="hint"><span class="btn-glyph g-b">B</span>Späť do hry</span>
+    <span class="hint" id="padBattery"></span>
+  </footer>
+</section>
+
+<div class="toast" id="toast" role="status"></div>
+<script type="module" src="overlay.js"></script>
+</body>
+</html>
