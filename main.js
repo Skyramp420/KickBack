@@ -11,6 +11,7 @@ const { Modes } = require('./src/main/modes');
 const { Library } = require('./src/main/library');
 const steam = require('./src/main/library/steam');
 const stats = require('./src/main/stats');
+const updater = require('./src/main/updater');
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'kbimg', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }
@@ -266,6 +267,17 @@ function registerIpc() {
     return store.set(key, value);
   });
 
+  h('update:get', () => updater.get());
+  h('update:check', () => updater.check());
+  h('update:install', async () => {
+    // Put the desk back first, then let the installer take over.
+    if (store.get('session')) await modes.exitProjector().catch(() => {});
+    store.flush();
+    quitting = true;
+    updater.install();
+    return true;
+  });
+
   h('launcher:show', () => showLauncher());
   h('launcher:hide', () => { launching = false; launcher.hide(); });
   h('launcher:launchDone', () => { /* animation finished; blur handler or timeout hides us */ });
@@ -303,6 +315,7 @@ app.whenReady().then(async () => {
 
   registerIpc();
   createLauncher();
+  updater.init((st) => send(launcher, 'update:status', st));
   createOverlay();
 
   tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'assets', 'icon.png')).resize({ width: 16, height: 16 }));

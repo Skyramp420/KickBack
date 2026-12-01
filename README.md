@@ -2,7 +2,7 @@
 
 Gauč režim pre Windows PC. Konzolový launcher hier ovládaný gamepadom, prepínanie na projektor jedným tlačidlom a overlay namiesto Xbox Game Baru.
 
-## Čo vie (v0.2)
+## Čo vie (v0.3)
 
 - **Knižnica hier:** Steam (aj s odohraným časom a dátumom poslednej hry), Epic a Xbox / Game Pass. Filtre (Všetko, Obľúbené, Nedávno hrané, podľa obchodu) a zoradenie (naposledy hrané, A–Z, najviac hrané).
 - **Artworky:** Steam hry majú obrázky hneď (lokálna cache Steamu alebo Steam CDN). Pre Epic a Xbox hry vlož v Nastaveniach bezplatný kľúč zo [SteamGridDB](https://www.steamgriddb.com/profile/preferences/api).
@@ -12,6 +12,7 @@ Gauč režim pre Windows PC. Konzolový launcher hier ovládaný gamepadom, prep
 - **Spotify v overlayi:** aktuálna skladba, play/pauza, ďalšia/predošlá (aj skratky X, LB, RB).
 - **Skrývanie hier:** v knižnici tlačidlo View (alebo H) skryje hru, napríklad nástroje ako Godot. V Nastaveniach ich vrátiš.
 - Steam hry: keď hru zavrieš, KickBack sa sám vráti.
+- **Automatické aktualizácie** z GitHub Releases.
 
 ## Prvé spustenie
 
@@ -51,7 +52,15 @@ npm run dist           # inštalátor + portable .exe do dist/
 
 UI sa dá pozerať aj v obyčajnom prehliadači s ukážkovými dátami: spusti statický server v koreni projektu a otvor `src/renderer/launcher/index.html` (alebo `overlay/index.html`).
 
-GitHub Actions (`.github/workflows/build.yml`) pri každom pushi postaví `.exe`. Pri tagu `v*` ho priloží k Release.
+GitHub Actions (`.github/workflows/build.yml`) pri každom pushi postaví `.exe` (Artifacts).
+
+### Vydanie novej verzie (automatické aktualizácie)
+
+1. Zvýš `version` v `package.json` (napr. `0.3.0`) a commitni.
+2. `git tag v0.3.0 && git push --tags`
+3. CI overí, že tag sedí s verziou, postaví inštalátor a vydá GitHub Release aj s `latest.yml`.
+
+Nainštalovaný KickBack kontroluje aktualizácie pri štarte a potom každé 4 hodiny. Novú verziu stiahne na pozadí a nainštaluje ju pri zatvorení, alebo hneď z *Nastavenia → Aktualizácie*. Aktualizovať sa vie iba nainštalovaná verzia (Setup), nie spustená z rozbaleného zipu.
 
 ## Ako je to postavené
 

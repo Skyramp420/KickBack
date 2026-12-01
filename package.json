@@ -1,7 +1,7 @@
 {
   "name": "kickback",
   "productName": "KickBack",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Gauč režim pre PC: herný launcher v štýle konzoly a prepínanie na projektor jedným tlačidlom. Od WheresTheApp.",
   "main": "main.js",
   "author": "Alex (WheresTheApp)",
@@ -42,12 +42,6 @@
           "arch": [
             "x64"
           ]
-        },
-        {
-          "target": "portable",
-          "arch": [
-            "x64"
-          ]
         }
       ],
       "icon": "assets/icon.png"
@@ -57,8 +51,16 @@
       "allowToChangeInstallationDirectory": true,
       "artifactName": "KickBack-Setup-${version}.${ext}"
     },
-    "portable": {
-      "artifactName": "KickBack-${version}-portable.${ext}"
-    }
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Skyramp420",
+        "repo": "KickBack",
+        "releaseType": "release"
+      }
+    ]
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }

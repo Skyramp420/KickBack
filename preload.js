@@ -65,5 +65,11 @@ contextBridge.exposeInMainWorld('kb', {
     onPad: on('pad:button')
   },
   stats: { read: () => call('stats:read') },
+  update: {
+    get: () => call('update:get'),
+    check: () => call('update:check'),
+    install: () => call('update:install'),
+    onStatus: on('update:status')
+  },
   quit: () => call('app:quit')
 });

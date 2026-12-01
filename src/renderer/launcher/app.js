@@ -523,7 +523,40 @@ function wireSettings() {
       toast('Všetky skryté hry sú späť');
     } catch (e) { toast(e.message); }
   });
+  $('update').addEventListener('click', async () => {
+    try {
+      if (update.state === 'ready') { toast('Inštalujem aktualizáciu…'); await api.update.install(); }
+      else onUpdateStatus(await api.update.check());
+    } catch (e) { sounds.error(); toast(e.message); }
+  });
   $('quit').addEventListener('click', () => api.quit());
+}
+
+// ---------------------------------------------------------------- updates
+let update = { state: 'idle' };
+function renderUpdate() {
+  const u = update;
+  const label = {
+    dev: 'Vývojová verzia',
+    idle: 'Skontrolovať',
+    checking: 'Kontrolujem…',
+    none: 'Máš najnovšiu verziu',
+    downloading: `Sťahujem ${u.version || ''} · ${u.percent || 0} %`,
+    ready: `Nainštalovať ${u.version} teraz`,
+    error: u.message || 'Kontrola zlyhala'
+  }[u.state] || '';
+  $('updateLabel').textContent = label;
+  $('updateHelp').textContent = u.state === 'ready'
+    ? 'inak sa nainštaluje sama pri zatvorení KickBacku'
+    : 'sťahujú sa samé z GitHubu';
+  $('update').classList.toggle('ready', u.state === 'ready');
+}
+
+function onUpdateStatus(u) {
+  const wasReady = update.state === 'ready';
+  update = u || update;
+  renderUpdate();
+  if (update.state === 'ready' && !wasReady) toast(`Verzia ${update.version} je pripravená. Nainštaluje sa pri zatvorení, alebo hneď v Nastaveniach.`);
 }
 
 // ---------------------------------------------------------------- screens & tabs
@@ -774,6 +807,10 @@ api.launcher.onShown(async () => {
 });
 api.launcher.onGuide(() => { wake(); setScreen('home'); });
 api.launcher.onToast((m) => toast(m));
+if (api.update) {
+  api.update.onStatus(onUpdateStatus);
+  api.update.get().then(onUpdateStatus).catch(() => {});
+}
 
 // dust motes
 const dust = $('dust');

@@ -112,5 +112,6 @@ export default {
   launcher: { show: async () => {}, hide: async () => {}, launchDone: async () => {}, onShown: noop, onGuide: noop, onToast: noop },
   overlay: { hide: async () => {}, context: async () => ({}), onShow: noop, onHide: noop },
   stats: { read: async () => ({}) },
+  update: { get: async () => ({ state: 'ready', version: '0.3.0', current: '0.2.0' }), check: async () => ({ state: 'checking' }), install: async () => true, onStatus: noop },
   quit: async () => {}
 };
