@@ -8,6 +8,7 @@ let ctx = { game: null, micMuted: null, battery: null, mode: null };
 let statsTimer = null;
 let armedQuit = false;
 let visible = false;
+let lastTrack = null;   // Spotify hides the track name while paused, so keep the last one
 
 function clock() {
   const n = new Date();
@@ -77,6 +78,37 @@ function renderContext() {
   $('padBattery').textContent = !b ? '' : b.wired ? 'Ovládač na kábli' : `Batéria ovládača: ${['takmer prázdna', 'nízka', 'stredná', 'plná'][b.level] || '?'}`;
 }
 
+function renderMedia(m) {
+  const card = $('media');
+  if (!m || !m.running) { card.hidden = true; return; }
+  card.hidden = false;
+  if (m.title) lastTrack = { title: m.title, artist: m.artist || '' };
+  const t = lastTrack || { title: 'Spotify', artist: 'Nič nehrá' };
+  const text = card.querySelector('.m-text');
+  if ($('mTitle').textContent !== t.title) {
+    text.classList.remove('swap');
+    void text.offsetWidth;
+    text.classList.add('swap');
+  }
+  $('mTitle').textContent = t.title;
+  $('mArtist').textContent = t.artist;
+  $('mState').textContent = m.playing ? 'Hrá' : 'Pozastavené';
+  card.classList.toggle('paused', !m.playing);
+}
+
+async function refreshMedia() {
+  try { ctx.media = await api.media.info(); } catch { ctx.media = null; }
+  renderMedia(ctx.media);
+}
+
+async function mediaKey(btn) {
+  btn.classList.add('tap');
+  setTimeout(() => btn.classList.remove('tap'), 160);
+  sounds.toggle();
+  try { await api.media.key(btn.dataset.key); } catch (e) { toast(e.message); }
+  setTimeout(refreshMedia, 450); // Spotify updates its title a moment later
+}
+
 function disarm() {
   armedQuit = false;
   $('actQuit').classList.remove('armed');
@@ -90,13 +122,15 @@ function show(data) {
   disarm();
   clock();
   renderContext();
+  renderMedia(ctx.media);
   document.body.classList.remove('paused');
   document.body.classList.add('show');
   sounds.open();
   requestAnimationFrame(() => document.querySelector('.act').focus({ preventScroll: true }));
   refreshStats();
   clearInterval(statsTimer);
-  statsTimer = setInterval(() => { refreshStats(); clock(); session(); }, 1000);
+  let tick = 0;
+  statsTimer = setInterval(() => { refreshStats(); clock(); session(); if (++tick % 2 === 0) refreshMedia(); }, 1000);
 }
 
 function hideLocal() {
@@ -152,16 +186,29 @@ async function act(name) {
 }
 
 document.querySelectorAll('.act').forEach((b) => b.addEventListener('click', () => act(b.dataset.act)));
+document.querySelectorAll('.mbtn').forEach((b) => b.addEventListener('click', () => mediaKey(b)));
+document.querySelectorAll('.mbtn').forEach((b) => b.addEventListener('focus', () => { if (visible) sounds.move(); disarm(); }));
+$('media').addEventListener('click', (e) => e.stopPropagation());
 document.querySelectorAll('.act').forEach((b) => b.addEventListener('focus', () => { if (visible) sounds.move(); if (b.dataset.act !== 'quit') disarm(); }));
 $('center').addEventListener('click', (e) => e.stopPropagation());
 document.querySelector('.scrim').addEventListener('click', close);
 
-createInput((a) => {
+// The controller comes from the helper (XInput) via main, which works even without focus.
+// The keyboard still works when the overlay does have focus.
+function onAction(a) {
   if (!visible) return;
   if (a === 'back') return close();
-  if (a === 'ok') { const el = document.activeElement; if (el && el.classList.contains('act')) el.click(); return; }
-  if (['left', 'right', 'up', 'down'].includes(a)) moveFocus(a, $('actions'));
-});
+  if (a === 'ok') { const el = document.activeElement; if (el && el.classList.contains('focusable')) el.click(); return; }
+  if (a === 'x') { const p = $('mPlay'); if (!$('media').hidden) mediaKey(p); return; }
+  if (a === 'lb' || a === 'rb') { if (!$('media').hidden) mediaKey(document.querySelector(`.mbtn[data-key="${a === 'lb' ? 'prev' : 'next'}"]`)); return; }
+  if (['left', 'right', 'up', 'down'].includes(a)) {
+    const el = document.activeElement;
+    if (!el || !el.classList.contains('focusable')) { document.querySelector('.act').focus({ preventScroll: true }); return; }
+    moveFocus(a, document);
+  }
+}
+createInput(onAction, null, { gamepad: false });
+api.overlay.onPad((button) => onAction(button));
 
 api.overlay.onShow((data) => show(data));
 api.overlay.onHide(() => hideLocal());

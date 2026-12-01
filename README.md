@@ -2,13 +2,15 @@
 
 Gauč režim pre Windows PC. Konzolový launcher hier ovládaný gamepadom, prepínanie na projektor jedným tlačidlom a overlay namiesto Xbox Game Baru.
 
-## Čo vie (v0.1)
+## Čo vie (v0.2)
 
 - **Knižnica hier:** Steam (aj s odohraným časom a dátumom poslednej hry), Epic a Xbox / Game Pass. Filtre (Všetko, Obľúbené, Nedávno hrané, podľa obchodu) a zoradenie (naposledy hrané, A–Z, najviac hrané).
 - **Artworky:** Steam hry majú obrázky hneď (lokálna cache Steamu alebo Steam CDN). Pre Epic a Xbox hry vlož v Nastaveniach bezplatný kľúč zo [SteamGridDB](https://www.steamgriddb.com/profile/preferences/api).
 - **Režim projektora:** jedným tlačidlom (Y, `Ctrl+Alt+P` alebo ikona v lište) prepne obraz na uložené rozloženie projektora a zvuk na zvolené zariadenie. Pri návrate vráti monitory, **pozície ikon na ploche** aj zvuk presne tak, ako boli.
 - **Animácie:** živé pozadie s artworkom hry, dýchajúca žiara na vybranej hre, animácia spustenia hry, šetrič obrazovky s hodinami. Všetko sa zastaví, keď okno nie je vidieť, takže počas hrania nežerie GPU.
-- **Overlay** (tlačidlo Xbox alebo View + Menu, prípadne `Ctrl+Alt+O`): čas, ako dlho hráš, GPU/VRAM/CPU/RAM s teplotou, stlmenie mikrofónu, prepnutie projektor/stôl, návrat do KickBacku a ukončenie hry (s potvrdením).
+- **Overlay** (predvolene *podržať* tlačidlo Xbox, alebo View + Menu, prípadne `Ctrl+Alt+O`): čas, ako dlho hráš, GPU/VRAM/CPU/RAM s teplotou, stlmenie mikrofónu, prepnutie projektor/stôl, návrat do KickBacku a ukončenie hry (s potvrdením). Ovládač v ňom ide cez natívny helper, takže funguje aj vtedy, keď Windows nepustí overlayu fokus.
+- **Spotify v overlayi:** aktuálna skladba, play/pauza, ďalšia/predošlá (aj skratky X, LB, RB).
+- **Skrývanie hier:** v knižnici tlačidlo View (alebo H) skryje hru, napríklad nástroje ako Godot. V Nastaveniach ich vrátiš.
 - Steam hry: keď hru zavrieš, KickBack sa sám vráti.
 
 ## Prvé spustenie
@@ -31,7 +33,8 @@ Tip: sprav si zástupcu `KickBack.exe --projector`, ktorý rovno zapne režim pr
 | Y | Y | projektor ↔ stôl (v knižnici: obľúbená) |
 | X | X | zoradenie v knižnici |
 | LB / RB | Q / E | prepínanie sekcií |
-| Xbox alebo View + Menu | Ctrl+Alt+O | overlay |
+| podržať Xbox (nastaviteľné) alebo View + Menu | Ctrl+Alt+O | overlay |
+| View | H | skryť hru v knižnici |
 | | Ctrl+Alt+K | otvoriť KickBack |
 
 ## Vývoj
@@ -60,7 +63,8 @@ GitHub Actions (`.github/workflows/build.yml`) pri každom pushi postaví `.exe`
 ## Známe obmedzenia
 
 - Overlay sa nezobrazí nad hrou v **exkluzívnom** fullscreene. Väčšina moderných hier beží v borderless/„optimalizovanom“ fullscreene, tam funguje. Ak nie, prepni hru na *Borderless*.
-- Tlačidlo Xbox môže zároveň otvoriť Game Bar. Vypni ho v *Nastavenia → Hry → Game Bar* („Otvoriť Game Bar týmto tlačidlom na ovládači“).
+- **Steam overlay a Game Bar** reagujú na krátke stlačenie tlačidla Xbox. KickBack preto predvolene čaká na *podržanie* (Nastavenia → Overlay otvára). Ak chceš úplný pokoj: v Steame *Nastavenia → Ovládač → „Tlačidlo Guide zameria Steam“* vypni, Game Bar vypni v *Nastavenia Windows → Hry → Game Bar*, alebo v KickBacku nastav „Iba View + Menu“.
+- Spotify: názov skladby sa číta z okna Spotify. Počas pauzy ho Spotify neukazuje, preto KickBack zobrazí poslednú známu skladbu.
 - Návrat po zavretí hry funguje automaticky iba pri Steam hrách. Pri ostatných použi overlay → KickBack.
 - Ikony na ploche sa vrátia iba vtedy, keď nemáš zapnuté „Automaticky usporiadať ikony“.
 - Discord ešte nie je napojený (plán: hlasový kanál cez lokálne RPC, správy cez Jarvis bota).

@@ -10,6 +10,7 @@ const DEFAULTS = {
   idleSeconds: 45,
   sounds: true,
   reduceMotion: false,
+  overlayButton: 'guideHold',                 // 'guide' | 'guideHold' | 'combo'
   favorites: [],
   plays: {},                                   // gameId -> { last: ms, count }
   hidden: []

@@ -5,11 +5,11 @@ const PAD = { 0: 'ok', 1: 'back', 2: 'x', 3: 'y', 4: 'lb', 5: 'rb', 8: 'view', 9
 const KEYS = {
   ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
   Enter: 'ok', ' ': 'ok', Escape: 'back', Backspace: 'back',
-  x: 'x', X: 'x', y: 'y', Y: 'y', q: 'lb', Q: 'lb', e: 'rb', E: 'rb', Tab: 'rb', m: 'menu', M: 'menu'
+  x: 'x', X: 'x', y: 'y', Y: 'y', q: 'lb', Q: 'lb', e: 'rb', E: 'rb', Tab: 'rb', m: 'menu', M: 'menu', h: 'view', H: 'view'
 };
 const REPEAT_FIRST = 380, REPEAT_NEXT = 110;
 
-export function createInput(onAction, onAny) {
+export function createInput(onAction, onAny, { gamepad = true } = {}) {
   const held = {};
   let raf = 0;
 
@@ -53,8 +53,10 @@ export function createInput(onAction, onAny) {
 
   function start() { if (!raf) raf = requestAnimationFrame(poll); }
   function stop() { cancelAnimationFrame(raf); raf = 0; for (const k of Object.keys(held)) delete held[k]; }
-  window.addEventListener('gamepadconnected', start);
-  start();
+  if (gamepad) {
+    window.addEventListener('gamepadconnected', start);
+    start();
+  }
   return { start, stop };
 }
 

@@ -24,6 +24,11 @@ const SORTS = [
   ['most', 'Najviac hrané']
 ];
 const IDLE_STEPS = [20, 45, 60, 120, 300, 0];
+const OVERLAY_BUTTONS = [
+  ['guide', 'Xbox tlačidlo', 'môže sa biť so Steam overlayom a Game Barom'],
+  ['guideHold', 'Podržať Xbox tlačidlo', 'krátke stlačenie ostáva Steamu a Game Baru'],
+  ['combo', 'Iba View + Menu', 'Xbox tlačidlo nechá úplne na pokoji']
+];
 
 // ---------------------------------------------------------------- small utils
 function hue(name) {
@@ -208,8 +213,8 @@ function setBackground(g) {
   root.setProperty('--c2', `hsl(${(h + 40) % 360} 72% 46%)`);
   root.setProperty('--c3', `hsl(${(h + 320) % 360} 60% 38%)`);
   const token = ++bgToken;
-  const hero = g.art && g.art.hero;
-  loadFirst([hero, g.art && g.art.tile, g.art && g.art.fallback]).then((u) => {
+  const hero = g.art && g.art.hero, hero2 = g.art && g.art.hero2;
+  loadFirst([hero, hero2, g.art && g.art.tile, g.art && g.art.fallback]).then((u) => {
     if (token !== bgToken) return;
     const a = $('heroA'), b = $('heroB');
     const [show, hide] = bgFlip ? [a, b] : [b, a];
@@ -217,7 +222,7 @@ function setBackground(g) {
     hide.classList.remove('on');
     if (!u) { show.classList.remove('on'); return; }
     show.style.backgroundImage = `url("${u}")`;
-    show.classList.toggle('soft', u !== hero);
+    show.classList.toggle('soft', u !== hero && u !== hero2);
     requestAnimationFrame(() => show.classList.add('on'));
   });
 }
@@ -366,6 +371,41 @@ async function toggleFavorite(id) {
   } catch (e) { toast(e.message); }
 }
 
+async function hideGame(id) {
+  const g = byId(id);
+  if (!g) return;
+  const cards = [...$('grid').querySelectorAll('.gcard')];
+  const idx = cards.findIndex((c) => c.dataset.id === id);
+  try {
+    await api.library.hide(id);
+    S.games = S.games.filter((x) => x.id !== id);
+    S.settings.hiddenCount = (S.settings.hiddenCount || 0) + 1;
+    sounds.back();
+    toast(`${g.name} je skrytá. Vrátiš ju v Nastaveniach.`);
+    renderGrid();
+    const next = $('grid').querySelectorAll('.gcard')[Math.min(idx, cards.length - 2)];
+    if (next) next.focus({ preventScroll: true });
+  } catch (e) { toast(e.message); }
+}
+
+// Grid navigation by rows and columns (not by distance), so Up always means "the game above".
+function gridMove(dir, active) {
+  const grid = $('grid');
+  const cards = [...grid.querySelectorAll('.gcard')];
+  const cols = getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean).length || 1;
+  const i = cards.indexOf(active);
+  let to = null;
+  if (dir === 'left' && i % cols !== 0) to = cards[i - 1];
+  else if (dir === 'right' && (i + 1) % cols !== 0) to = cards[i + 1];
+  else if (dir === 'up') to = i - cols >= 0 ? cards[i - cols] : ($('filters').querySelector('.chip.on') || $('filters').querySelector('.chip'));
+  else if (dir === 'down') {
+    const lastRow = Math.floor((cards.length - 1) / cols);
+    if (Math.floor(i / cols) < lastRow) to = cards[Math.min(i + cols, cards.length - 1)];
+  }
+  if (to) { to.focus({ preventScroll: true }); if (!to.classList.contains('gcard')) sounds.move(); }
+  return true;
+}
+
 // ---------------------------------------------------------------- settings
 async function loadSettings() {
   try { S.settings = { ...S.settings, ...(await api.settings.get()) }; } catch { /* */ }
@@ -381,6 +421,12 @@ function renderSettings() {
   $('idleLabel').textContent = S.settings.idleSeconds ? (S.settings.idleSeconds < 60 ? `${S.settings.idleSeconds} s` : `${S.settings.idleSeconds / 60} min`) : 'Nikdy';
   $('audioOutLabel').textContent = audioName(S.settings.audio && S.settings.audio.projectorOutput) || 'Nemeniť';
   $('version').textContent = S.settings.version ? 'verzia ' + S.settings.version : '';
+  const ov = OVERLAY_BUTTONS.find((o) => o[0] === S.settings.overlayButton) || OVERLAY_BUTTONS[1];
+  $('ovLabel').textContent = ov[1];
+  $('ovHelp').textContent = ov[2];
+  $('ovGlyph').innerHTML = ov[0] === 'combo' ? '<span class="btn-glyph g-n">View</span>+<span class="btn-glyph g-n">Menu</span>' : `<span class="btn-glyph g-n">${ov[0] === 'guideHold' ? 'Podržať Xbox' : 'Xbox'}</span>`;
+  const hc = S.settings.hiddenCount || 0;
+  $('unhideLabel').textContent = hc ? `${hc} · zobraziť všetky` : 'Žiadne';
   if (document.activeElement !== $('sgdbKey')) $('sgdbKey').value = S.settings.steamGridDbKey || '';
 }
 
@@ -460,6 +506,23 @@ function wireSettings() {
     sounds.toggle();
     renderSettings();
   });
+  $('ovBtn').addEventListener('click', async () => {
+    const i = OVERLAY_BUTTONS.findIndex((o) => o[0] === S.settings.overlayButton);
+    S.settings.overlayButton = OVERLAY_BUTTONS[(i + 1) % OVERLAY_BUTTONS.length][0];
+    await api.settings.set('overlayButton', S.settings.overlayButton);
+    sounds.toggle();
+    renderSettings();
+  });
+  $('unhide').addEventListener('click', async () => {
+    if (!S.settings.hiddenCount) return;
+    try {
+      await api.library.unhideAll();
+      S.settings.hiddenCount = 0;
+      sounds.select();
+      renderSettings();
+      toast('Všetky skryté hry sú späť');
+    } catch (e) { toast(e.message); }
+  });
   $('quit').addEventListener('click', () => api.quit());
 }
 
@@ -473,7 +536,7 @@ function moveTabIndicator() {
 
 const HINTS = {
   home: [['g-a', 'A', 'Hrať'], ['g-y', 'Y', 'Projektor / stôl'], ['g-n', 'RB', 'Knižnica']],
-  library: [['g-a', 'A', 'Hrať'], ['g-b', 'B', 'Späť'], ['g-x', 'X', 'Zoradiť'], ['g-y', 'Y', 'Obľúbená']],
+  library: [['g-a', 'A', 'Hrať'], ['g-b', 'B', 'Späť'], ['g-x', 'X', 'Zoradiť'], ['g-y', 'Y', 'Obľúbená'], ['g-n', 'View', 'Skryť']],
   settings: [['g-a', 'A', 'Vybrať'], ['g-b', 'B', 'Späť']]
 };
 
@@ -632,9 +695,10 @@ function onAction(a) {
       if (inRow && a === 'down') { $('playBtn').focus(); sounds.move(); return; }
       if (!inRow && a === 'up' && (active === $('playBtn') || active === $('favBtn'))) { focusSelectedTile(); return; }
     }
-    if (S.screen === 'library' && a === 'up' && active && active.classList.contains('gcard')) {
-      const cards = [...$('grid').querySelectorAll('.gcard')];
-      if (cards.indexOf(active) < 8) { ($('filters').querySelector('.chip.on') || $('filters').querySelector('.chip')).focus(); sounds.move(); return; }
+    if (S.screen === 'library' && active && active.classList.contains('gcard')) { gridMove(a, active); return; }
+    if (S.screen === 'library' && a === 'down' && active && active.closest('.lib-head')) {
+      const first = $('grid').querySelector(`.gcard[data-id="${CSS.escape(S.sel || '')}"]`) || $('grid').querySelector('.gcard');
+      if (first) { first.focus({ preventScroll: true }); return; }
     }
     const scope = document.querySelector(`.screen[data-screen="${S.screen}"]`);
     const moved = moveFocus(a, scope);
@@ -671,6 +735,7 @@ function onAction(a) {
     renderGrid(active && active.dataset.id);
     return;
   }
+  if (a === 'view' && S.screen === 'library' && active && active.classList.contains('gcard')) { hideGame(active.dataset.id); return; }
   if (a === 'menu') setScreen(S.screen === 'settings' ? 'home' : 'settings');
 }
 

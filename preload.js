@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld('kb', {
     list: () => call('library:list'),
     refresh: () => call('library:refresh'),
     favorite: (id) => call('library:favorite', id),
+    hide: (id) => call('library:hide', id),
+    unhideAll: () => call('library:unhideAll'),
     resetArtwork: () => call('library:resetArtwork'),
     onUpdate: on('library:update')
   },
@@ -39,6 +41,10 @@ contextBridge.exposeInMainWorld('kb', {
     setProjectorOutput: (id) => call('audio:setProjectorOutput', id)
   },
   mic: { toggle: () => call('mic:toggle') },
+  media: {
+    info: () => call('media:info'),
+    key: (k) => call('media:key', k)
+  },
   settings: {
     get: () => call('settings:get'),
     set: (k, v) => call('settings:set', k, v)
@@ -55,7 +61,8 @@ contextBridge.exposeInMainWorld('kb', {
     hide: () => call('overlay:hide'),
     context: () => call('overlay:context'),
     onShow: on('overlay:show'),
-    onHide: on('overlay:hide')
+    onHide: on('overlay:hide'),
+    onPad: on('pad:button')
   },
   stats: { read: () => call('stats:read') },
   quit: () => call('app:quit')

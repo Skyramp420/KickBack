@@ -26,6 +26,30 @@
   </div>
 </header>
 
+<section class="media glass" id="media" hidden>
+  <div class="m-art" aria-hidden="true">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 12.2V3.4l7-1.4v8.6"/><circle cx="4.3" cy="12.2" r="1.8"/><circle cx="11.3" cy="10.6" r="1.8"/></svg>
+    <span class="eq"><i></i><i></i><i></i></span>
+  </div>
+  <div class="m-text">
+    <small>Spotify · <span id="mState">Hrá</span></small>
+    <b id="mTitle">–</b>
+    <span id="mArtist"></span>
+  </div>
+  <div class="m-btns">
+    <button class="mbtn focusable" data-key="prev" aria-label="Predošlá skladba">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 3v10M13 3.5v9L6 8z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+    </button>
+    <button class="mbtn big focusable" data-key="playpause" id="mPlay" aria-label="Prehrať alebo pozastaviť">
+      <svg class="i-pause" viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="3" width="2.6" height="10" rx=".8" fill="currentColor"/><rect x="9.4" y="3" width="2.6" height="10" rx=".8" fill="currentColor"/></svg>
+      <svg class="i-play" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 2.8v10.4l8.8-5.2z" fill="currentColor"/></svg>
+    </button>
+    <button class="mbtn focusable" data-key="next" aria-label="Ďalšia skladba">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12 3v10M3 3.5v9L10 8z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+    </button>
+  </div>
+</section>
+
 <section class="center glass" id="center">
   <div class="actions" id="actions">
     <button class="act focusable" data-act="resume">
@@ -52,6 +76,7 @@
   <footer class="o-hints">
     <span class="hint"><span class="btn-glyph g-a">A</span>Vybrať</span>
     <span class="hint"><span class="btn-glyph g-b">B</span>Späť do hry</span>
+    <span class="hint"><span class="btn-glyph g-x">X</span><span class="btn-glyph g-n">LB</span><span class="btn-glyph g-n">RB</span>Hudba</span>
     <span class="hint" id="padBattery"></span>
   </footer>
 </section>

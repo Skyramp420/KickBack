@@ -9,10 +9,12 @@ export default {
       game: { name: 'Forza Horizon 5', startedAt: Date.now() - 72 * 60000, fg: { pid: 1 } },
       micMuted: muted,
       battery: { wired: false, level: 2 },
+      media: { running: true, playing: true, artist: 'Daft Punk', title: 'Instant Crush' },
       mode
     }),
     onShow: noop,
-    onHide: noop
+    onHide: noop,
+    onPad: noop
   },
   stats: {
     read: async () => ({
@@ -23,6 +25,7 @@ export default {
     })
   },
   mic: { toggle: async () => (muted = !muted) },
+  media: { info: async () => ({ running: true, playing: true, artist: 'Daft Punk', title: 'Instant Crush' }), key: async () => true },
   mode: { toggle: async () => (mode = { ...mode, active: mode.active === 'projector' ? 'desk' : 'projector' }), onChange: noop },
   game: { quit: async () => true },
   launcher: { show: async () => {} }

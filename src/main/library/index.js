@@ -39,7 +39,7 @@ class Library {
     for (const r of results) {
       if (r.status !== 'fulfilled') { console.warn('[library]', r.reason); continue; }
       for (const g of r.value) {
-        const key = g.name.toLowerCase().replace(/[^a-z0-9]/g, '');
+        const key = g.name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
         if (seen.has(key)) continue; // same game in two stores: keep the first (Steam has the best data)
         seen.add(key);
         games.push(g);
@@ -69,6 +69,14 @@ class Library {
     this.store.set('favorites', [...favs]);
     return favs.has(id);
   }
+
+  hide(id) {
+    const hidden = new Set(this.store.get('hidden') || []);
+    hidden.add(id);
+    this.store.set('hidden', [...hidden]);
+  }
+
+  unhideAll() { this.store.set('hidden', []); }
 
   recordPlay(id) {
     const plays = { ...(this.store.get('plays') || {}) };

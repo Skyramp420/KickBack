@@ -55,7 +55,7 @@ function placeLauncher() {
 
 function showLauncher() {
   if (!launcher) return;
-  if (overlayVisible()) hideOverlay();
+  if (overlayVisible()) hideOverlay({ refocusGame: false });
   launcher.show();
   placeLauncher();
   launcher.focus();
@@ -131,15 +131,29 @@ async function showOverlay() {
   } catch { /* helper missing */ }
   const d = screen.getPrimaryDisplay();
   overlay.setBounds(d.bounds);
-  overlay.showInactive();
+  overlay.show();
   overlay.focus();
+  // The controller drives the overlay through the helper (XInput), so it works even when Windows
+  // refuses to hand over focus. We still try to take focus so the game stops reacting to input.
+  helper.call('pad.stream', { on: true }).catch(() => {});
+  helper.call('window.focus', { hwnd: hwndOf(overlay) }).catch(() => {});
   send(overlay, 'overlay:show', await overlayContext());
 }
 
-function hideOverlay() {
+function hwndOf(win) {
+  const b = win.getNativeWindowHandle();
+  return Number(b.length >= 8 ? b.readBigUInt64LE(0) : BigInt(b.readUInt32LE(0)));
+}
+
+function hideOverlay({ refocusGame = true } = {}) {
   if (!overlayVisible()) return;
+  helper.call('pad.stream', { on: false }).catch(() => {});
   send(overlay, 'overlay:hide');
-  setTimeout(() => { if (overlay && !overlay.isDestroyed()) overlay.hide(); }, 260); // let the exit animation play
+  setTimeout(() => {
+    if (overlay && !overlay.isDestroyed()) overlay.hide();
+    const fg = currentGame && currentGame.fg;
+    if (refocusGame && fg && fg.hwnd) helper.call('window.focus', { hwnd: fg.hwnd }).catch(() => {});
+  }, 260); // let the exit animation play
 }
 
 function toggleOverlay() { return overlayVisible() ? hideOverlay() : showOverlay(); }
@@ -148,7 +162,9 @@ async function overlayContext() {
   let micMuted = null, battery = null;
   try { micMuted = await helper.call('mic.muted', {}, 1500); } catch { /* */ }
   try { battery = await helper.call('pad.battery', {}, 1500); } catch { /* */ }
-  return { game: currentGame, micMuted, battery, mode: modes.state() };
+  let media = null;
+  try { media = await helper.call('media.info', {}, 1500); } catch { /* */ }
+  return { game: currentGame, micMuted, battery, media, mode: modes.state() };
 }
 
 // ---------------------------------------------------------------- launching games
@@ -206,7 +222,7 @@ function rebuildTray() {
 }
 
 // ---------------------------------------------------------------- IPC
-const SETTABLE = new Set(['steamGridDbKey', 'idleSeconds', 'sounds', 'reduceMotion']);
+const SETTABLE = new Set(['steamGridDbKey', 'idleSeconds', 'sounds', 'reduceMotion', 'overlayButton']);
 
 function registerIpc() {
   const h = (ch, fn) => ipcMain.handle(ch, async (_e, ...a) => {
@@ -217,6 +233,8 @@ function registerIpc() {
   h('library:list', () => forRenderer(library.list()));
   h('library:refresh', () => library.refresh((list) => send(launcher, 'library:update', forRenderer(list))).then(forRenderer));
   h('library:favorite', (id) => library.toggleFavorite(id));
+  h('library:hide', (id) => { library.hide(id); const list = forRenderer(library.list()); send(launcher, 'library:update', list); return true; });
+  h('library:unhideAll', () => { library.unhideAll(); const list = forRenderer(library.list()); send(launcher, 'library:update', list); return true; });
   h('library:resetArtwork', () => { library.artwork.clear(); return library.refresh((list) => send(launcher, 'library:update', forRenderer(list))).then(forRenderer); });
   h('game:launch', (id) => launchGame(id));
   h('game:quit', () => quitGame());
@@ -230,12 +248,16 @@ function registerIpc() {
   h('audio:list', () => helper.call('audio.list', { flow: 0 }));
   h('audio:setProjectorOutput', (id) => { store.set('audio', { ...(store.get('audio') || {}), projectorOutput: id || null }); return true; });
   h('mic:toggle', () => helper.call('mic.toggle'));
+  h('media:info', () => helper.call('media.info', {}, 2000));
+  h('media:key', (key) => helper.call('media.key', { key }));
 
   h('settings:get', () => ({
     steamGridDbKey: store.get('steamGridDbKey'),
     idleSeconds: store.get('idleSeconds'),
     sounds: store.get('sounds'),
     reduceMotion: store.get('reduceMotion'),
+    overlayButton: store.get('overlayButton') || 'guideHold',
+    hiddenCount: (store.get('hidden') || []).length,
     audio: store.get('audio'),
     version: app.getVersion()
   }));
@@ -269,9 +291,14 @@ app.whenReady().then(async () => {
   library = new Library(dir, store);
 
   helper.on('pad', (ev) => {
-    if (ev.type !== 'guide' && ev.type !== 'combo') return;
-    if (launcher && launcher.isVisible() && launcher.isFocused()) send(launcher, 'pad:guide');
-    else toggleOverlay();
+    if (ev.type === 'button') { if (overlayVisible()) send(overlay, 'pad:button', ev.button); return; }
+    // Which button opens the overlay is a setting, so it can stay out of Steam's / Game Bar's way.
+    // View + Menu always works as a fallback.
+    const trigger = store.get('overlayButton') || 'guideHold';
+    if (ev.type !== trigger && ev.type !== 'combo') return;
+    if (overlayVisible()) hideOverlay();
+    else if (launcher && launcher.isVisible() && launcher.isFocused()) send(launcher, 'pad:guide');
+    else showOverlay();
   });
 
   registerIpc();

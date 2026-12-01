@@ -4,8 +4,17 @@ const { execFile } = require('child_process');
 const vdf = require('./vdf');
 
 // Things Steam installs that are not games.
-const NOT_GAMES = new Set(['228980', '1070560', '1391110', '1628350', '1493710', '1826330', '2180100', '250820', '1007']);
-const NOT_GAME_NAME = /redistributable|steamworks|proton|steam linux runtime|steamvr|dedicated server|soundtrack|sdk$/i;
+const NOT_GAMES = new Set([
+  '228980', '1070560', '1391110', '1628350', '1493710', '1826330', '2180100', '250820', '1007',
+  '404790',  // Godot Engine
+  '431960',  // Wallpaper Engine
+  '365670',  // Blender
+  '1905180', // OBS Studio
+  '431730',  // Aseprite
+  '280680',  // Krita
+  '629520'   // Soundpad
+]);
+const NOT_GAME_NAME = /redistributable|steamworks|proton|steam linux runtime|steamvr|dedicated server|soundtrack|sdk$|workshop tools|benchmark$/i;
 
 function regQuery(key, value) {
   return new Promise((resolve) => {
@@ -35,15 +44,18 @@ function readVdf(file) {
 
 function libraryFolders(root) {
   const data = readVdf(path.join(root, 'steamapps', 'libraryfolders.vdf'));
-  const folders = new Set([root]);
+  // The registry gives "c:/program files (x86)/steam", libraryfolders.vdf "C:\\Program Files (x86)\\Steam":
+  // the same folder, so compare normalized paths or every game in it shows up twice.
+  const norm = (p) => path.resolve(p.replace(/[\\/]+/g, path.sep)).toLowerCase();
+  const folders = new Map([[norm(root), root]]);
   const lf = data && vdf.get(data, 'libraryfolders');
   if (lf) {
     for (const v of Object.values(lf)) {
       const p = typeof v === 'string' ? v : v && vdf.get(v, 'path');
-      if (p) folders.add(p.replace(/\\\\/g, '\\'));
+      if (p && !folders.has(norm(p))) folders.set(norm(p), p);
     }
   }
-  return [...folders].filter((f) => fs.existsSync(path.join(f, 'steamapps')));
+  return [...folders.values()].filter((f) => fs.existsSync(path.join(f, 'steamapps')));
 }
 
 // Playtime and last-played live in the most recently used Steam user's localconfig.vdf.
@@ -100,7 +112,7 @@ async function scan() {
   const root = await findSteamRoot();
   if (!root) return [];
   const stats = playStats(root);
-  const games = [];
+  const byApp = new Map(); // one entry per appid, even if an old manifest is left in another library
   for (const lib of libraryFolders(root)) {
     const apps = path.join(lib, 'steamapps');
     let files = [];
@@ -116,18 +128,23 @@ async function scan() {
       const s = stats[appid] || {};
       const local = localArt(root, appid);
       const cdn = `https://cdn.cloudflare.steamstatic.com/steam/apps/${appid}`;
-      games.push({
+      const installDir = path.join(apps, 'common', vdf.get(st, 'installdir') || '');
+      const prev = byApp.get(appid);
+      if (prev && fs.existsSync(prev.installDir) && !fs.existsSync(installDir)) continue;
+      byApp.set(appid, {
         id: 'steam:' + appid,
         source: 'steam',
         sourceLabel: 'Steam',
         name,
         steamAppId: appid,
         launch: { type: 'url', url: `steam://rungameid/${appid}` },
-        installDir: path.join(apps, 'common', vdf.get(st, 'installdir') || ''),
+        installDir,
         minutes: s.minutes || 0,
         lastPlayed: s.lastPlayed || parseInt(vdf.get(st, 'LastPlayed') || '0', 10) * 1000 || 0,
         art: {
-          hero: local.hero || `${cdn}/library_hero.jpg`,
+          // 3840×1240 hero looks sharp on a 4K projector; fall back to the local 1920×620 one.
+          hero: `${cdn}/library_hero_2x.jpg`,
+          hero2: local.hero || `${cdn}/library_hero.jpg`,
           logo: local.logo || `${cdn}/logo.png`,
           tile: local.portrait || `${cdn}/library_600x900.jpg`,
           fallback: local.header || `${cdn}/header.jpg`
@@ -135,7 +152,7 @@ async function scan() {
       });
     }
   }
-  return games;
+  return [...byApp.values()];
 }
 
 // Which Steam game is running right now (0 = none). Used to come back when the game closes.

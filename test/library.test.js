@@ -48,3 +48,22 @@ test('epic manifests: games only, no DLC or engine', () => {
   assert.strictEqual(games[0].name, 'Rocket League');
   assert.match(games[0].launch.url, /^com\.epicgames\.launcher:\/\/apps\/9773aa1aa54f4f7b80e44bef04986cea%3A530145df28a24424923f5828cc9031a1%3ASugar\?action=launch&silent=true$/);
 });
+
+test('same library spelled differently + stale manifest in a second library = one game', async () => {
+  const os = require('os');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kb-'));
+  const root = path.join(tmp, 'Steam');
+  const lib2 = path.join(tmp, 'Lib2');
+  for (const d of [path.join(root, 'steamapps', 'common', 'Counter-Strike Global Offensive'), path.join(lib2, 'steamapps')]) fs.mkdirSync(d, { recursive: true });
+  const esc = (p) => p.replace(/\\/g, '\\\\');
+  fs.writeFileSync(path.join(root, 'steamapps', 'libraryfolders.vdf'),
+    `"libraryfolders" { "0" { "path" "${esc(root + path.sep)}" } "1" { "path" "${esc(lib2)}" } "2" { "path" "${esc(root.replace(/\//g, '//'))}" } }`);
+  const manifest = (name) => `"AppState" { "appid" "730" "name" "${name}" "StateFlags" "4" "installdir" "Counter-Strike Global Offensive" }`;
+  fs.writeFileSync(path.join(root, 'steamapps', 'appmanifest_730.acf'), manifest('Counter-Strike 2'));
+  fs.writeFileSync(path.join(lib2, 'steamapps', 'appmanifest_730.acf'), manifest('Counter-Strike: Global Offensive'));
+  process.env.STEAM_ROOT = root;
+  const games = await steam.scan();
+  assert.strictEqual(games.length, 1);
+  assert.strictEqual(games[0].name, 'Counter-Strike 2');
+  assert.strictEqual(steam._test.libraryFolders(root).length, 2);
+});

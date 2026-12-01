@@ -726,13 +726,47 @@ namespace KickBack
         static extern int XInputGetBatteryInformation(uint index, byte devType, out XINPUT_BATTERY info);
 
         const ushort GUIDE = 0x0400, BACK = 0x0020, START = 0x0010;
+        const int HOLD_MS = 550, REPEAT_FIRST = 380, REPEAT_NEXT = 110, DEAD = 16000;
+
+        // When true (overlay open), every button press is sent to the app, so the overlay works
+        // without keyboard focus and without the browser Gamepad API.
+        public static volatile bool Streaming = false;
+
+        static readonly ushort[] BTN_MASK = { 0x1000, 0x2000, 0x4000, 0x8000, 0x0100, 0x0200, START, BACK };
+        static readonly string[] BTN_NAME = { "ok", "back", "x", "y", "lb", "rb", "menu", "view" };
+        static readonly string[] DIR_NAME = { "up", "down", "left", "right" };
+
+        static void Emit(Action<Dictionary<string, object>> emit, string type, uint index, string button)
+        {
+            var ev = new Dictionary<string, object>();
+            ev["event"] = "pad";
+            ev["type"] = type;
+            ev["index"] = index;
+            if (button != null) ev["button"] = button;
+            emit(ev);
+        }
+
+        static bool[] Dirs(XINPUT_STATE s)
+        {
+            ushort b = s.buttons;
+            return new bool[] {
+                (b & 0x1) != 0 || s.ly > DEAD,
+                (b & 0x2) != 0 || s.ly < -DEAD,
+                (b & 0x4) != 0 || s.lx < -DEAD,
+                (b & 0x8) != 0 || s.lx > DEAD
+            };
+        }
 
         public static void Run(Action<Dictionary<string, object>> emit)
         {
             var prev = new ushort[4];
             var connected = new bool[4];
+            var guideDown = new int[4];      // tick when Guide went down, 0 = up
+            var guideHoldSent = new bool[4];
+            var dirNext = new int[4, 4];     // next repeat tick per controller/direction, 0 = not held
             while (true)
             {
+                int now = Environment.TickCount;
                 for (uint i = 0; i < 4; i++)
                 {
                     XINPUT_STATE s;
@@ -742,24 +776,55 @@ namespace KickBack
                     if (ok != connected[i])
                     {
                         connected[i] = ok;
-                        var ev = new Dictionary<string, object>();
-                        ev["event"] = "pad";
-                        ev["type"] = ok ? "connected" : "disconnected";
-                        ev["index"] = i;
-                        emit(ev);
+                        Emit(emit, ok ? "connected" : "disconnected", i, null);
                     }
-                    if (!ok) { prev[i] = 0; continue; }
+                    if (!ok) { prev[i] = 0; guideDown[i] = 0; continue; }
                     ushort b = s.buttons, was = prev[i];
-                    string type = null;
-                    if ((b & GUIDE) != 0 && (was & GUIDE) == 0) type = "guide";
-                    else if ((b & BACK) != 0 && (b & START) != 0 && !((was & BACK) != 0 && (was & START) != 0)) type = "combo";
-                    if (type != null)
+
+                    // Guide: press, and a separate "hold" after HOLD_MS (so a short press can stay Steam's).
+                    if ((b & GUIDE) != 0 && (was & GUIDE) == 0)
                     {
-                        var ev = new Dictionary<string, object>();
-                        ev["event"] = "pad";
-                        ev["type"] = type;
-                        ev["index"] = i;
-                        emit(ev);
+                        guideDown[i] = now == 0 ? 1 : now;
+                        guideHoldSent[i] = false;
+                        Emit(emit, "guide", i, null);
+                    }
+                    if ((b & GUIDE) != 0 && guideDown[i] != 0 && !guideHoldSent[i] && now - guideDown[i] >= HOLD_MS)
+                    {
+                        guideHoldSent[i] = true;
+                        Emit(emit, "guideHold", i, null);
+                    }
+                    if ((b & GUIDE) == 0) guideDown[i] = 0;
+
+                    if ((b & BACK) != 0 && (b & START) != 0 && !((was & BACK) != 0 && (was & START) != 0))
+                        Emit(emit, "combo", i, null);
+
+                    if (Streaming)
+                    {
+                        bool combo = (b & BACK) != 0 && (b & START) != 0;
+                        for (int k = 0; k < BTN_MASK.Length; k++)
+                        {
+                            if (combo && (BTN_MASK[k] == BACK || BTN_MASK[k] == START)) continue;
+                            if ((b & BTN_MASK[k]) != 0 && (was & BTN_MASK[k]) == 0) Emit(emit, "button", i, BTN_NAME[k]);
+                        }
+                        bool[] dirs = Dirs(s);
+                        for (int d = 0; d < 4; d++)
+                        {
+                            if (!dirs[d]) { dirNext[i, d] = 0; continue; }
+                            if (dirNext[i, d] == 0)
+                            {
+                                dirNext[i, d] = now + REPEAT_FIRST;
+                                Emit(emit, "button", i, DIR_NAME[d]);
+                            }
+                            else if (now - dirNext[i, d] >= 0)
+                            {
+                                dirNext[i, d] = now + REPEAT_NEXT;
+                                Emit(emit, "button", i, DIR_NAME[d]);
+                            }
+                        }
+                    }
+                    else
+                    {
+                        for (int d = 0; d < 4; d++) dirNext[i, d] = 0;
                     }
                     prev[i] = b;
                 }
@@ -784,6 +849,98 @@ namespace KickBack
         }
     }
 
+    // ------------------------------------------------------------------ Spotify (window title + WM_APPCOMMAND)
+    public static class Media
+    {
+        delegate bool EnumProc(IntPtr h, IntPtr l);
+        [DllImport("user32.dll")]
+        static extern bool EnumWindows(EnumProc cb, IntPtr l);
+        [DllImport("user32.dll")]
+        static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        static extern int GetWindowText(IntPtr h, StringBuilder sb, int max);
+        [DllImport("user32.dll")]
+        static extern int GetWindowTextLength(IntPtr h);
+        [DllImport("user32.dll")]
+        static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+        [DllImport("user32.dll")]
+        static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+
+        const uint WM_APPCOMMAND = 0x0319;
+
+        // Spotify's main window is titled "Artist - Song" while playing and "Spotify ..." when paused.
+        static IntPtr FindSpotify(out string title)
+        {
+            var pids = new HashSet<uint>();
+            foreach (var p in System.Diagnostics.Process.GetProcessesByName("Spotify")) pids.Add((uint)p.Id);
+            string found = null;
+            IntPtr hwnd = IntPtr.Zero;
+            if (pids.Count > 0)
+            {
+                EnumWindows(delegate (IntPtr h, IntPtr l)
+                {
+                    uint pid;
+                    GetWindowThreadProcessId(h, out pid);
+                    if (!pids.Contains(pid)) return true;
+                    int len = GetWindowTextLength(h);
+                    if (len <= 0) return true;
+                    var sb = new StringBuilder(len + 1);
+                    GetWindowText(h, sb, len + 1);
+                    string t = sb.ToString();
+                    if (t == "Default IME" || t == "MSCTFIME UI" || t.StartsWith("GDI+")) return true;
+                    found = t;
+                    hwnd = h;
+                    return false;
+                }, IntPtr.Zero);
+            }
+            title = found;
+            return hwnd;
+        }
+
+        public static object Info()
+        {
+            string title;
+            IntPtr h = FindSpotify(out title);
+            var d = new Dictionary<string, object>();
+            d["running"] = h != IntPtr.Zero;
+            if (h == IntPtr.Zero) return d;
+            bool paused = title.StartsWith("Spotify");
+            d["playing"] = !paused;
+            if (!paused)
+            {
+                int dash = title.IndexOf(" - ");
+                if (dash > 0)
+                {
+                    d["artist"] = title.Substring(0, dash);
+                    d["title"] = title.Substring(dash + 3);
+                }
+                else d["title"] = title;
+            }
+            return d;
+        }
+
+        public static object Key(string key)
+        {
+            int cmd; byte vk;
+            switch (key)
+            {
+                case "playpause": cmd = 14; vk = 0xB3; break;
+                case "next": cmd = 11; vk = 0xB0; break;
+                case "prev": cmd = 12; vk = 0xB1; break;
+                default: throw new Exception("Neznáma akcia " + key);
+            }
+            string title;
+            IntPtr h = FindSpotify(out title);
+            if (h != IntPtr.Zero) SendMessage(h, WM_APPCOMMAND, h, new IntPtr(cmd << 16));
+            else
+            {
+                keybd_event(vk, 0, 1, UIntPtr.Zero);
+                keybd_event(vk, 0, 3, UIntPtr.Zero);
+            }
+            return true;
+        }
+    }
+
     // ------------------------------------------------------------------ Foreground window (the running game)
     public static class Foreground
     {
@@ -793,6 +950,35 @@ namespace KickBack
         static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         static extern int GetWindowText(IntPtr h, StringBuilder sb, int max);
+
+        [DllImport("user32.dll")]
+        static extern bool SetForegroundWindow(IntPtr h);
+        [DllImport("user32.dll")]
+        static extern bool BringWindowToTop(IntPtr h);
+        [DllImport("user32.dll")]
+        static extern bool AttachThreadInput(uint a, uint b, bool attach);
+        [DllImport("kernel32.dll")]
+        static extern uint GetCurrentThreadId();
+        [DllImport("user32.dll")]
+        static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+
+        // Windows only lets the app that has focus give it away, so borrow the foreground
+        // thread's input state (and tap Alt) to bring the overlay in front of the game.
+        public static object Force(long hwnd)
+        {
+            IntPtr h = new IntPtr(hwnd);
+            IntPtr fg = GetForegroundWindow();
+            uint pid;
+            uint fgThread = fg == IntPtr.Zero ? 0 : GetWindowThreadProcessId(fg, out pid);
+            uint cur = GetCurrentThreadId();
+            bool attached = fgThread != 0 && fgThread != cur && AttachThreadInput(cur, fgThread, true);
+            keybd_event(0x12, 0, 0, UIntPtr.Zero);
+            keybd_event(0x12, 0, 2, UIntPtr.Zero);
+            BringWindowToTop(h);
+            bool ok = SetForegroundWindow(h);
+            if (attached) AttachThreadInput(cur, fgThread, false);
+            return ok;
+        }
 
         public static object Get()
         {
@@ -804,6 +990,7 @@ namespace KickBack
             GetWindowText(h, sb, 512);
             var d = new Dictionary<string, object>();
             d["pid"] = pid;
+            d["hwnd"] = h.ToInt64();
             d["title"] = sb.ToString();
             try { d["exe"] = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; }
             catch (Exception) { d["exe"] = ""; }
@@ -848,6 +1035,10 @@ namespace KickBack
                 case "mic.muted": return Audio.MicMuted();
                 case "pad.battery": return Pad.Battery();
                 case "window.foreground": return Foreground.Get();
+                case "window.focus": return Foreground.Force(Convert.ToInt64(Arg(args, "hwnd")));
+                case "pad.stream": Pad.Streaming = Convert.ToBoolean(Arg(args, "on")); return Pad.Streaming;
+                case "media.info": return Media.Info();
+                case "media.key": return Media.Key((string)Arg(args, "key"));
                 default: throw new Exception("Neznámy príkaz " + cmd);
             }
         }
