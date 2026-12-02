@@ -52,31 +52,44 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          $release = $false
-          if ("${{ github.ref }}".StartsWith('refs/tags/v')) {
-            if ("v$v" -ne "${{ github.ref_name }}") { throw "Tag ${{ github.ref_name }} nesedí s verziou v package.json ($v)." }
-            $release = $true
-          } elseif ("${{ github.event_name }}" -eq 'push' -and "${{ github.ref }}" -eq 'refs/heads/main') {
-            gh release view "v$v" --repo "${{ github.repository }}" *> $null
-            if ($LASTEXITCODE -ne 0) { $release = $true; Write-Host "Verzia $v ešte nie je vydaná, vydávam." }
-            else { Write-Host "Verzia $v už existuje, iba build." }
+          $mode = 'none'
+          $isTag = "${{ github.ref }}".StartsWith('refs/tags/v')
+          if ($isTag -and "v$v" -ne "${{ github.ref_name }}") { throw "Tag ${{ github.ref_name }} nesedí s verziou v package.json ($v)." }
+          if ($isTag -or ("${{ github.event_name }}" -eq 'push' -and "${{ github.ref }}" -eq 'refs/heads/main')) {
+            $json = gh release view "v$v" --repo "${{ github.repository }}" --json assets 2>$null
+            if ($LASTEXITCODE -ne 0) { $mode = 'create'; Write-Host "Verzia $v ešte nie je vydaná, vydávam." }
+            else {
+              $names = ($json | ConvertFrom-Json).assets.name
+              if (($names -notcontains 'latest.yml') -or ($names -notcontains "KickBack-Setup-$v.exe")) { $mode = 'repair'; Write-Host "Release v$v je neúplný, dopĺňam súbory." }
+              else { Write-Host "Verzia $v už je vydaná, iba build." }
+            }
             $global:LASTEXITCODE = 0
           }
-          "release=$($release.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+          "mode=$mode" >> $env:GITHUB_OUTPUT
           "version=$v" >> $env:GITHUB_OUTPUT
 
+      # electron-builder only builds; the release is made in one go by gh, so two parallel uploads
+      # can never race to create it (that left v0.5.0 with only the .blockmap).
       - name: Package
-        if: steps.plan.outputs.release != 'true'
         run: npx electron-builder --win --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
 
-      - name: Package and publish release
-        if: steps.plan.outputs.release == 'true'
-        run: npx electron-builder --win --publish always
+      - name: Publish release
+        if: steps.plan.outputs.mode != 'none'
+        shell: pwsh
         env:
-          CSC_IDENTITY_AUTO_DISCOVERY: false
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $v = "${{ steps.plan.outputs.version }}"
+          $files = @("dist/KickBack-Setup-$v.exe", "dist/KickBack-Setup-$v.exe.blockmap", "dist/latest.yml")
+          foreach ($f in $files) { if (-not (Test-Path $f)) { throw "Chýba $f" } }
+          if ("${{ steps.plan.outputs.mode }}" -eq 'create') {
+            git log -1 --format=%B | Out-File -Encoding utf8 notes.md
+            gh release create "v$v" @files --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "KickBack $v" --notes-file notes.md
+          } else {
+            gh release upload "v$v" @files --repo "${{ github.repository }}" --clobber
+          }
 
       - uses: actions/upload-artifact@v4
         with:
