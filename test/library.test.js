@@ -67,3 +67,9 @@ test('same library spelled differently + stale manifest in a second library = on
   assert.strictEqual(games[0].name, 'Counter-Strike 2');
   assert.strictEqual(steam._test.libraryFolders(root).length, 2);
 });
+
+test('steam: owner account of a game from loginusers.vdf', async () => {
+  process.env.STEAM_ROOT = path.join(fx, 'steam');
+  const games = await steam.scan();
+  assert.deepStrictEqual(games[0].steamOwner, { id: '76561198000000002', name: 'Aurax Alt', account: 'aurax_alt' });
+});

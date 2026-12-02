@@ -2,14 +2,18 @@
 
 Gauč režim pre Windows PC: konzolový launcher hier ovládaný gamepadom a ovládacie centrum namiesto Xbox Game Baru.
 
-## Čo vie (v0.5)
+## Čo vie (v0.6)
 
 - **Pocit ako na konzole:** focus ring, ktorý plynulo „pretečie“ medzi prvkami (pružinová fyzika s jemným prekmitom), jelly stlačenie, menu a panely, ktoré sa rozvinú priamo z dlaždice alebo karty, pružný indikátor sekcií a sklo so svetlom na hranách.
-- **Konzolový launcher:** intro pri štarte, živé pozadie s artworkom hry, dýchajúca žiara na vybranej hre, animácia spustenia hry, šetrič obrazovky s hodinami a notifikácie v rohu. Animácie sa zastavia, keď okno nie je vidieť, takže počas hrania nežerú GPU.
+- **Farby ako na PS5:** celé pozadie, lišty a karty sa jemne prefarbia podľa artworku vybranej hry.
+- **Spotify centrum:** na domove stlač kartu Spotify (A). Veľký prehrávač s obalom albumu, posunom v skladbe, náhodne/opakovať, hlasitosťou Spotify, tvojimi playlistmi a **vyhľadávaním hudby** (skladby, interpreti, playlisty) cez klávesnicu na obrazovke. V pozadí beží animácia, ktorá reaguje na hudbu, a vypne sa hneď, ako centrum zavrieš alebo okno nie je vidieť.
+- **Spustenie hry, ktoré počká na hru:** obrazovka spustenia zmizne až vtedy, keď sa naozaj ukáže okno hry (cez pol obrazovky), takže prečká aj pred-launchery ako vo Forze. Keď sa hra dlho nespúšťa, ponúkne *Čakať ďalej* alebo *Späť do menu* (B kedykoľvek).
+- **Steam na inom účte:** KickBack vie, na ktorom Steam účte je hra nainštalovaná, a pri spustení upozorní, ak si v Steame prihlásený na inom (vtedy sa hra často nespustí). Hra je v knižnici aj tak, len s upozornením.
+- **Konzolový launcher:** intro pri štarte, živé pozadie s artworkom hry, dýchajúca žiara na vybranej hre, šetrič obrazovky s hodinami a notifikácie v rohu. Animácie sa zastavia, keď okno nie je vidieť, takže počas hrania nežerú GPU.
 - **Knižnica:** Steam (s herným časom), Epic a Xbox / Game Pass. **LB/RB** prepínajú kategórie, **X** otvorí vyhľadávanie s klávesnicou na obrazovke, **≡** mení zoradenie a **Y** otvorí možnosti hry (obľúbená, priečinok hry, skryť).
 - **Koniec hry sa rozpozná sám:** KickBack sleduje procesy z priečinka hry (Steam, Epic aj Xbox). Keď hru zavrieš, vráti sa a ukáže, koľko si hral. Pri Epic a Xbox hrách sa herný čas aj počíta.
 - **Ovládacie centrum** namiesto Game Baru (predvolene *podržať* tlačidlo Xbox, alebo View + Menu, prípadne `Ctrl+Alt+O`). Ovládač v ňom ide cez natívny helper, takže funguje aj nad hrou. Obsahuje:
-  - **Hudba:** Spotify skladba, play/pauza/ďalšia, hlasitosť Spotify a výber playlistov (po prepojení účtu).
+  - **Hudba:** Spotify skladba s obalom a posunom, play/pauza/ďalšia, hlasitosť Spotify, výber playlistov (po prepojení účtu) a animácia do hudby v pozadí panelu.
   - **Zvuk:** hlasitosť celého PC a každej appky zvlášť (hra, Spotify, Discord…), aj keď appka hrá cez iné zariadenie (Sonar, MixItUp, VoiceMeeter). **LT/RT** menia hlasitosť kdekoľvek v ovládacom centre.
   - **Mikrofón**, **Snímka obrazovky** (do Obrázky › KickBack), **Myš ovládačom**, **Ukončiť hru**.
   - **Klipy:** most do LookAtThis (uložiť klip, krátky klip, nahrávanie, značka).
@@ -18,9 +22,9 @@ Gauč režim pre Windows PC: konzolový launcher hier ovládaný gamepadom a ovl
 - **Vibrácie ovládača** pri spustení hry, otvorení ovládacieho centra a uložení klipu.
 - Automatické **aktualizácie** z GitHub Releases.
 
-## Spotify playlisty
+## Spotify playlisty a vyhľadávanie
 
-Ovládanie prehrávania a hlasitosti funguje bez prihlásenia. Na výber playlistov treba Spotify Web API. Od februára 2026 to vyžaduje Spotify Premium a vlastnú „Development Mode“ appku:
+Ovládanie prehrávania a hlasitosti funguje bez prihlásenia. Na playlisty, vyhľadávanie, posun v skladbe, náhodne/opakovať a obal albumu treba Spotify Web API. Od februára 2026 to vyžaduje Spotify Premium a vlastnú „Development Mode“ appku:
 
 1. Na [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard) vytvor appku.
 2. Ako Redirect URI zadaj `http://127.0.0.1:43821/callback` a zaškrtni **Web API**.
@@ -42,6 +46,7 @@ KickBack si prečíta skratky z nastavení LookAtThis (`%APPDATA%\LookAtThis\set
 | LT / RT | PageUp / PageDown | sekcie (Hry, Knižnica, Nastavenia) · v ovládacom centre hlasitosť |
 | LB / RB | Q / E | kategórie v knižnici, inde sekcie |
 | X | X alebo `/` | hľadať v knižnici · na domove hudba ⏯ |
+| A na karte Spotify | Enter | Spotify centrum (LB/RB skladba, LT/RT hlasitosť, Y hľadať, X pauza, ←/→ na posuvníku skladby posun o 10 s) |
 | Y | Y | možnosti hry |
 | ≡ (Menu) | M | zoradenie v knižnici |
 | podržať Xbox alebo View + Menu | Ctrl+Alt+O | ovládacie centrum |
@@ -83,7 +88,8 @@ Nainštalovaný KickBack kontroluje aktualizácie pri štarte a potom každé 4 
 - Overlay sa nezobrazí nad hrou v **exkluzívnom** fullscreene. Väčšina moderných hier beží v borderless/„optimalizovanom“ fullscreene, tam funguje. Ak nie, prepni hru na *Borderless*.
 - **Myš ovládačom:** ľavá páčka hýbe kurzorom (rýchlosť sa prispôsobí rozlíšeniu), A je klik, B pravé tlačidlo, pravá páčka plynulo scrolluje, RT zrýchľuje. Ukončíš ju tlačidlom ovládacieho centra (rovno sa otvorí) alebo cez View + Menu.
 - **Steam overlay a Game Bar** reagujú na krátke stlačenie tlačidla Xbox. KickBack preto predvolene čaká na *podržanie* (Nastavenia → Overlay otvára). Ak chceš úplný pokoj: v Steame *Nastavenia → Ovládač → „Tlačidlo Guide zameria Steam“* vypni, Game Bar vypni v *Nastavenia Windows → Hry → Game Bar*, alebo v KickBacku nastav „Iba View + Menu“.
-- Spotify: názov skladby sa číta z okna Spotify. Počas pauzy ho Spotify neukazuje, preto KickBack zobrazí poslednú známu skladbu.
+- Animácia do hudby počúva, čo hrá PC (loopback), takže reaguje na zvuk z predvoleného výstupu. Keď je ticho (pauza, alebo Spotify hrá cez iné zariadenie), animácia sa plynulo prepne do pokojného režimu.
+- Spotify bez prepojenia: názov skladby sa číta z okna Spotify. Počas pauzy ho Spotify neukazuje, preto KickBack zobrazí poslednú známu skladbu.
 - Hry, ktoré sa spúšťajú cez iný launcher (EA app, Ubisoft Connect), nemusia byť rozpoznané ako ukončené. Vtedy použi ovládacie centrum → KickBack.
 - Uspanie PC: ak máš zapnutú hibernáciu, Windows môže namiesto spánku hibernovať.
 - Discord ešte nie je napojený.

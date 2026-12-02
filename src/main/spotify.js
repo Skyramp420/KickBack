@@ -136,9 +136,50 @@ class Spotify {
     }));
   }
 
-  // Play a playlist, preferring this PC's Spotify app as the device.
+  // What is playing right now, with cover art and position (null when nothing is active).
+  async player() {
+    const p = await this.api('/me/player?additional_types=track,episode');
+    if (!p || !p.item) return p ? { isPlaying: !!p.is_playing, shuffle: !!p.shuffle_state, repeat: p.repeat_state || 'off' } : null;
+    const it = p.item;
+    const images = (it.album && it.album.images) || (it.images) || [];
+    return {
+      isPlaying: !!p.is_playing,
+      progress: p.progress_ms || 0,
+      duration: it.duration_ms || 0,
+      title: it.name,
+      artists: (it.artists || []).map((a) => a.name).join(', ') || (it.show && it.show.name) || '',
+      album: (it.album && it.album.name) || '',
+      image: images.length ? images[0].url : null,
+      shuffle: !!p.shuffle_state,
+      repeat: p.repeat_state || 'off',
+      device: p.device ? p.device.name : '',
+      fetchedAt: Date.now()
+    };
+  }
+
+  async shuffle(on) { await this.api('/me/player/shuffle?state=' + (on ? 'true' : 'false'), { method: 'PUT' }); return !!on; }
+  async repeat(mode) { await this.api('/me/player/repeat?state=' + encodeURIComponent(mode), { method: 'PUT' }); return mode; }
+  async seek(ms) { await this.api('/me/player/seek?position_ms=' + Math.max(0, Math.round(ms)), { method: 'PUT' }); return true; }
+
+  // Search tracks, artists and playlists (Development Mode returns at most 10 of each).
+  async search(q) {
+    const query = String(q || '').trim();
+    if (!query) return { tracks: [], artists: [], playlists: [] };
+    const d = await this.api('/search?type=track,artist,playlist&limit=10&q=' + encodeURIComponent(query));
+    const img = (list) => (list && list.length ? list[list.length > 1 ? 1 : 0].url : null);
+    return {
+      tracks: ((d.tracks && d.tracks.items) || []).filter(Boolean).map((t) => ({
+        uri: t.uri, name: t.name, artists: (t.artists || []).map((a) => a.name).join(', '),
+        image: img(t.album && t.album.images), duration: t.duration_ms
+      })),
+      artists: ((d.artists && d.artists.items) || []).filter(Boolean).map((a) => ({ uri: a.uri, name: a.name, image: img(a.images) })),
+      playlists: ((d.playlists && d.playlists.items) || []).filter(Boolean).map((p) => ({ uri: p.uri, name: p.name, image: img(p.images) }))
+    };
+  }
+
+  // Play a playlist / album / artist (context) or a single track, preferring this PC's Spotify.
   async play(uri) {
-    const body = { context_uri: uri };
+    const body = /^spotify:track:/.test(uri) ? { uris: [uri] } : { context_uri: uri };
     try {
       await this.api('/me/player/play', { method: 'PUT', body });
     } catch (e) {

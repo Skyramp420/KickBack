@@ -93,6 +93,15 @@ body.panel-open .mini { opacity: 0 !important; transform: translateY(1rem) !impo
 @keyframes panelin { from { opacity: 0; transform: translateY(2rem) scale(.97); } }
 .panel.swap .p-body > * { animation: rowin .45s var(--glide) both; }
 @keyframes rowin { from { opacity: 0; transform: translateY(.7rem); } }
+/* music reacts in the panel background, only while the music panel is open */
+.p-viz { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0; transition: opacity .7s var(--ease); filter: blur(14px) saturate(1.25); }
+body.viz-on .p-viz { opacity: .6; }
+.panel > :not(.p-viz) { position: relative; z-index: 1; }
+.np-row .m-art.has-img { background-size: cover; background-position: center; transform: scale(calc(1 + var(--beat, 0) * .04)); transition: transform .08s linear; }
+.np-row .m-art.has-img svg { display: none; }
+.m-prog { display: flex; align-items: center; gap: .7rem; font: 500 .82rem/1 var(--tc, ui-monospace); color: var(--faint); margin-top: .5rem; }
+.m-prog i { flex: 1; height: .28rem; border-radius: 1rem; background: rgba(255,255,255,.12); overflow: hidden; }
+.m-prog u { display: block; height: 100%; width: 0; background: rgba(255,255,255,.85); border-radius: inherit; transition: width .25s linear; }
 .p-head { display: flex; align-items: baseline; gap: 1rem; }
 .p-head b { font: 700 1.6rem/1 var(--display); letter-spacing: -.02em; }
 .p-head span { color: var(--faint); font-size: .95rem; }

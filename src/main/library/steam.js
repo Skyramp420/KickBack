@@ -84,6 +84,30 @@ function playStats(root) {
   return stats;
 }
 
+// Steam accounts on this PC (loginusers.vdf): steamid64 -> name.
+function accounts(root) {
+  const data = readVdf(path.join(root, 'config', 'loginusers.vdf'));
+  const users = vdf.get(data, 'users') || {};
+  const out = {};
+  for (const [id, u] of Object.entries(users)) {
+    out[id] = { id, name: vdf.get(u, 'PersonaName') || vdf.get(u, 'AccountName') || id, account: vdf.get(u, 'AccountName') || '' };
+  }
+  return out;
+}
+
+const STEAMID64_BASE = 76561197960265728n;
+
+// Who is signed in to Steam right now (null when Steam is not running).
+async function activeUser() {
+  const root = await findSteamRoot();
+  const v = await regQuery('HKCU\\Software\\Valve\\Steam\\ActiveProcess', 'ActiveUser');
+  const n = v ? parseInt(v, 16) || parseInt(v, 10) || 0 : 0;
+  if (!n) return null;
+  const id = String(STEAMID64_BASE + BigInt(n));
+  const acc = root ? accounts(root)[id] : null;
+  return acc || { id, name: '' };
+}
+
 // Steam keeps artwork locally. Old layout: librarycache/<id>_library_hero.jpg,
 // new layout (2024+): librarycache/<id>/<hash>/library_hero.jpg.
 function localArt(root, appid) {
@@ -112,6 +136,7 @@ async function scan() {
   const root = await findSteamRoot();
   if (!root) return [];
   const stats = playStats(root);
+  const users = accounts(root);
   const byApp = new Map(); // one entry per appid, even if an old manifest is left in another library
   for (const lib of libraryFolders(root)) {
     const apps = path.join(lib, 'steamapps');
@@ -139,6 +164,12 @@ async function scan() {
         steamAppId: appid,
         launch: { type: 'url', url: `steam://rungameid/${appid}` },
         installDir,
+        // the account that installed / owns it; another account may not be able to start it
+        steamOwner: (() => {
+          const o = String(vdf.get(st, 'LastOwner') || '');
+          if (!/^\d{17}$/.test(o)) return null;
+          return users[o] || { id: o, name: '' };
+        })(),
         minutes: s.minutes || 0,
         lastPlayed: s.lastPlayed || parseInt(vdf.get(st, 'LastPlayed') || '0', 10) * 1000 || 0,
         art: {
@@ -161,4 +192,4 @@ async function runningAppId() {
   return v ? parseInt(v, 16) || parseInt(v, 10) || 0 : 0;
 }
 
-module.exports = { scan, runningAppId, _test: { libraryFolders, playStats, localArt } };
+module.exports = { scan, runningAppId, activeUser, _test: { libraryFolders, playStats, localArt, accounts } };

@@ -1,6 +1,7 @@
 import sounds from '../shared/sounds.js';
 import { createInput, moveFocus } from '../shared/input.js';
 import { focusRing, jelly, morphFrom, morphInto } from '../shared/motion.js';
+import { Visualizer } from '../shared/visualizer.js';
 
 const api = window.kb || (await import('./mock.js')).default;
 const $ = (id) => document.getElementById(id);
@@ -202,6 +203,7 @@ async function cardAction(id) {
 // ---------------------------------------------------------------- panels
 let panelToken = 0;
 async function openPanel(name) {
+  if (name !== 'music') stopViz();
   const token = ++panelToken;
   const switching = !!panel && !$('panel').hidden;
   panel = name;
@@ -228,6 +230,7 @@ async function openPanel(name) {
 }
 
 function closePanel() {
+  stopViz();
   const was = panel;
   const token = ++panelToken;
   panel = null;
@@ -300,7 +303,7 @@ function npRow() {
   const row = document.createElement('div');
   row.className = 'np-row';
   row.innerHTML = `<div class="m-art" aria-hidden="true">${svg('music')}<span class="eq"><i></i><i></i><i></i></span></div>
-    <div class="m-text"><small>Spotify · <span class="mState"></span></small><b class="mTitle"></b><span class="mArtist"></span></div>
+    <div class="m-text"><small>Spotify · <span class="mState"></span></small><b class="mTitle"></b><span class="mArtist"></span><div class="m-prog" hidden><span class="mPos"></span><i><u class="mBar"></u></i><span class="mDur"></span></div></div>
     <div class="m-btns">
       <button class="mbtn focusable" data-key="prev" aria-label="Predošlá">${svg('prev')}</button>
       <button class="mbtn big focusable" data-key="playpause" aria-label="Prehrať alebo pozastaviť">${svg('pause', 'i-pause')}${svg('play', 'i-play')}</button>
@@ -322,7 +325,74 @@ function paintMedia(scope) {
   scope.classList.toggle('paused-media', !(m && m.playing));
 }
 
+// Visualizer + album art + progress, only while the music panel is on screen.
+let viz = null, player = null, playerTimer = null;
+const fmt = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+function artRgb(url) {
+  return new Promise((res) => {
+    if (!url) return res([30, 215, 96]);
+    const img = new Image(); img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const c = document.createElement('canvas'); c.width = c.height = 24;
+        const g = c.getContext('2d'); g.drawImage(img, 0, 0, 24, 24);
+        const d = g.getImageData(0, 0, 24, 24).data; let r = 0, gg = 0, b = 0, n = 0;
+        for (let i = 0; i < d.length; i += 4) { const sat = Math.max(d[i], d[i + 1], d[i + 2]) - Math.min(d[i], d[i + 1], d[i + 2]); const w = 1 + sat / 16; r += d[i] * w; gg += d[i + 1] * w; b += d[i + 2] * w; n += w; }
+        res([r / n, gg / n, b / n].map(Math.round));
+      } catch { res([30, 215, 96]); }
+    };
+    img.onerror = () => res([30, 215, 96]);
+    img.src = url;
+  });
+}
+function startViz() {
+  if (!viz) {
+    viz = new Visualizer($('pViz'), api);
+    viz.onFrame = (lv) => $('panel').style.setProperty('--beat', lv.bass.toFixed(3));
+  }
+  document.body.classList.add('viz-on');
+  viz.start();
+  clearInterval(playerTimer);
+  let tick = 0;
+  playerTimer = setInterval(() => { if (++tick % 4 === 0) refreshPlayer(); paintProgress(); }, 250);
+  refreshPlayer();
+}
+function stopViz() {
+  document.body.classList.remove('viz-on');
+  clearInterval(playerTimer);
+  playerTimer = null;
+  if (viz) viz.stop();
+}
+async function refreshPlayer() {
+  if (!(ctx.spotify && ctx.spotify.loggedIn) || !api.spotify.player) return;
+  let st = null;
+  try { st = await api.spotify.player(); } catch { return; }
+  if (panel !== 'music' || !st) return;
+  const prevImg = player && player.image;
+  player = { ...st, fetchedAt: Date.now() };
+  if (st.title) lastTrack = { title: st.title, artist: st.artists || '' };
+  paintMedia($('panel'));
+  const art = $('panel').querySelector('.np-row .m-art');
+  if (art && st.image !== prevImg) {
+    art.classList.toggle('has-img', !!st.image);
+    art.style.backgroundImage = st.image ? `url("${st.image}")` : '';
+    artRgb(st.image).then((rgb) => viz && viz.setColors(rgb));
+  }
+  paintProgress();
+}
+function paintProgress() {
+  const pr = $('panel').querySelector('.m-prog');
+  if (!pr) return;
+  if (!player || !player.duration) { pr.hidden = true; return; }
+  pr.hidden = false;
+  const pos = Math.min(player.duration, (player.progress || 0) + (player.isPlaying ? Date.now() - player.fetchedAt : 0));
+  pr.querySelector('.mBar').style.width = (100 * pos / player.duration).toFixed(2) + '%';
+  pr.querySelector('.mPos').textContent = fmt(pos);
+  pr.querySelector('.mDur').textContent = fmt(player.duration);
+}
+
 async function buildMusic() {
+  startViz();
   const body = head('Hudba', ctx.spotify && ctx.spotify.user ? `Spotify · ${ctx.spotify.user}` : 'Spotify');
   body.appendChild(npRow());
   paintMedia($('panel'));
@@ -534,6 +604,7 @@ function showFull(data) {
   armed = null;
   renderCards();
   panelToken++;
+  stopViz();
   panel = null;
   $('panel').hidden = true;
   document.body.classList.remove('panel-open');
@@ -548,6 +619,7 @@ function showFull(data) {
 }
 
 function hideLocal() {
+  stopViz();
   mode = null;
   panel = null;
   document.body.classList.remove('full', 'panel-open');

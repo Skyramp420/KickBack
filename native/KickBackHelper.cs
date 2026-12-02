@@ -915,8 +915,23 @@ namespace KickBack
             finally { CloseHandle(h); }
         }
 
-        // Processes whose executable lives inside one of the given folders.
-        public static object Under(List<object> dirs)
+        delegate bool EnumProc(IntPtr h, IntPtr l);
+        [DllImport("user32.dll")]
+        static extern bool EnumWindows(EnumProc cb, IntPtr l);
+        [DllImport("user32.dll")]
+        static extern bool IsWindowVisible(IntPtr h);
+        [DllImport("user32.dll")]
+        static extern bool IsIconic(IntPtr h);
+        [DllImport("user32.dll")]
+        static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+        [DllImport("user32.dll")]
+        static extern IntPtr GetForegroundWindow();
+        [StructLayout(LayoutKind.Sequential)]
+        struct RECT { public int left, top, right, bottom; }
+        [DllImport("user32.dll")]
+        static extern bool GetWindowRect(IntPtr h, out RECT r);
+
+        static List<string> Roots(List<object> dirs)
         {
             var roots = new List<string>();
             foreach (var d in dirs)
@@ -924,6 +939,53 @@ namespace KickBack
                 string s = (d as string ?? "").TrimEnd('\\', '/');
                 if (s.Length > 3) roots.Add(s.ToLowerInvariant() + "\\");
             }
+            return roots;
+        }
+
+        static bool IsUnder(string path, List<string> roots)
+        {
+            if (path == null) return false;
+            string low = path.ToLowerInvariant();
+            foreach (var r in roots) if (low.StartsWith(r)) return true;
+            return false;
+        }
+
+        // Visible top-level windows of processes started from the game's folder, with their size.
+        // A big one means the game itself is up (a small one is usually a pre-launcher or splash).
+        public static object Windows(List<object> dirs)
+        {
+            var roots = Roots(dirs);
+            var result = new List<object>();
+            if (roots.Count == 0) return result;
+            var cache = new Dictionary<uint, bool>();
+            IntPtr fg = GetForegroundWindow();
+            EnumWindows(delegate (IntPtr h, IntPtr l)
+            {
+                if (!IsWindowVisible(h) || IsIconic(h)) return true;
+                uint pid;
+                GetWindowThreadProcessId(h, out pid);
+                bool under;
+                if (!cache.TryGetValue(pid, out under)) { under = IsUnder(ImagePath((int)pid), roots); cache[pid] = under; }
+                if (!under) return true;
+                RECT r;
+                if (!GetWindowRect(h, out r)) return true;
+                int w = r.right - r.left, ht = r.bottom - r.top;
+                if (w < 64 || ht < 64) return true;
+                var e = new Dictionary<string, object>();
+                e["pid"] = pid;
+                e["w"] = w;
+                e["h"] = ht;
+                e["fg"] = h == fg;
+                result.Add(e);
+                return true;
+            }, IntPtr.Zero);
+            return result;
+        }
+
+        // Processes whose executable lives inside one of the given folders.
+        public static object Under(List<object> dirs)
+        {
+            var roots = Roots(dirs);
             var result = new List<object>();
             if (roots.Count == 0) return result;
             foreach (var p in System.Diagnostics.Process.GetProcesses())
@@ -1437,6 +1499,8 @@ namespace KickBack
                 case "mixer.setApp": return Mixer.SetApp((string)Arg(args, "name"), args.ContainsKey("volume") ? args["volume"] : null, args.ContainsKey("muted") ? args["muted"] : null);
                 case "mixer.master": return args != null && (args.ContainsKey("volume") || args.ContainsKey("muted")) ? Mixer.SetMaster(args.ContainsKey("volume") ? args["volume"] : null, args.ContainsKey("muted") ? args["muted"] : null) : Mixer.GetMaster();
                 case "proc.under": return Procs.Under((List<object>)Arg(args, "dirs"));
+                case "proc.windows": return Procs.Windows((List<object>)Arg(args, "dirs"));
+                case "screen.size": return ScreenSize();
                 case "pad.mouse": Pad.MouseMode = Convert.ToBoolean(Arg(args, "on")); return Pad.MouseMode;
                 case "pad.rumble": return Pad.Rumble(args.ContainsKey("ms") ? Convert.ToInt32(args["ms"]) : 120, args.ContainsKey("strength") ? Convert.ToDouble(args["strength"]) : 0.5);
                 case "power.sleep": return Power.Sleep();
@@ -1445,9 +1509,24 @@ namespace KickBack
             }
         }
 
+        [DllImport("user32.dll")]
+        static extern bool SetProcessDPIAware();
+        [DllImport("user32.dll")]
+        static extern int GetSystemMetrics(int index);
+
+        static object ScreenSize()
+        {
+            var d = new Dictionary<string, object>();
+            d["w"] = GetSystemMetrics(0);
+            d["h"] = GetSystemMetrics(1);
+            return d;
+        }
+
         [STAThread]
         public static void Main()
         {
+            // Real pixels everywhere (window sizes, screen size, mouse speed), also at 125/150 % scaling.
+            try { SetProcessDPIAware(); } catch (Exception) { }
             Console.OutputEncoding = new UTF8Encoding(false);
             Console.InputEncoding = new UTF8Encoding(false);
 

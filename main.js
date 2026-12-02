@@ -1,6 +1,6 @@
 // KickBack — od WheresTheApp
 // Couch-mode launcher: console-style game library and a control-center overlay instead of Game Bar.
-const { app, BrowserWindow, ipcMain, screen, shell, globalShortcut, Tray, Menu, nativeImage, protocol, net, desktopCapturer } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, shell, globalShortcut, Tray, Menu, nativeImage, protocol, net, desktopCapturer, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
@@ -30,6 +30,9 @@ let helper, store, library, spotify;
 let launching = false;
 let currentGame = null;   // { id, name, startedAt, seenAt, fg? }
 let watchTimer = null;
+let launchWatch = null;
+let launchBlurFallback = false; // games we cannot watch (no folder): hide when something takes focus
+let steamActive = null;         // the account signed in to Steam, refreshed now and then
 let mouseMode = false;
 let quitting = false;
 const bootAt = Date.now();
@@ -46,8 +49,15 @@ function artUrl(p) {
 function forRenderer(games) {
   return games.map((g) => ({
     ...g,
+    otherAccount: g.steamOwner && steamActive && g.steamOwner.id !== steamActive.id ? (g.steamOwner.name || 'iný účet') : null,
     art: Object.fromEntries(Object.entries(g.art || {}).map(([k, v]) => [k, artUrl(v)]))
   }));
+}
+
+async function refreshSteamUser() {
+  const before = steamActive && steamActive.id;
+  steamActive = await steam.activeUser().catch(() => null);
+  if ((steamActive && steamActive.id) !== before && library) pushLibrary();
 }
 
 function pushLibrary() { send(launcher, 'library:update', forRenderer(library.list())); }
@@ -106,8 +116,8 @@ function createLauncher() {
   launcher.loadFile(path.join(__dirname, 'src', 'renderer', 'launcher', 'index.html'));
   launcher.once('ready-to-show', () => showLauncher());
   launcher.on('blur', () => {
-    // A game took focus while the launch animation was running: get out of its way.
-    if (launching) setTimeout(() => { if (launching && launcher && !launcher.isFocused()) { launcher.hide(); launching = false; } }, 700);
+    // Only for games we cannot watch: something took focus, so it is probably the game.
+    if (launching && launchBlurFallback) setTimeout(() => { if (launching && launcher && !launcher.isFocused()) finishLaunch(); }, 1500);
   });
   launcher.on('close', (e) => { if (!quitting) { e.preventDefault(); launcher.hide(); } });
 }
@@ -201,18 +211,77 @@ function setMouseMode(on) {
 }
 
 // ---------------------------------------------------------------- games
-function launchGame(id) {
+const gameDirs = (g) => [...new Set([g.installDir, g.exe ? path.dirname(g.exe) : null].filter((d) => d && d.length > 3))];
+
+async function launchGame(id) {
   const g = library.find(id);
   if (!g) throw new Error('Hra sa nenašla');
   library.recordPlay(id);
   currentGame = { id: g.id, name: g.name, startedAt: Date.now() };
   launching = true;
   rumble(220, 0.55);
+  // A Steam game installed by another account may refuse to start: say so while we wait.
+  let note = null;
+  if (g.source === 'steam' && g.steamOwner) {
+    await refreshSteamUser();
+    if (steamActive && steamActive.id !== g.steamOwner.id) {
+      note = `Hra je na účte ${g.steamOwner.name || 'iný Steam účet'}${steamActive.name ? `, v Steame si prihlásený ako ${steamActive.name}` : ''}.`;
+    }
+  }
   if (g.launch.type === 'url') shell.openExternal(g.launch.url);
   else if (g.launch.type === 'appx') spawn('explorer.exe', ['shell:AppsFolder\\' + g.launch.aumid], { detached: true, stdio: 'ignore' }).unref();
   watchGame(g);
-  // Safety net: if nothing steals focus (slow launcher), hide anyway after a while.
-  setTimeout(() => { if (launching && launcher) { launcher.hide(); launching = false; } }, 25000);
+  watchLaunch(g, note);
+  return { note };
+}
+
+function finishLaunch() {
+  clearInterval(launchWatch);
+  launchWatch = null;
+  if (!launching) return;
+  send(launcher, 'launch:status', { phase: 'ready' });
+  // let the light burst play, then step aside
+  setTimeout(() => { if (launching && launcher) { launcher.hide(); launching = false; } }, 1100);
+}
+
+// The launch animation stays until the game's own window is really up. Pre-launchers and
+// splash screens (small windows) or a Steam dialog do not count, so they can show on top.
+function watchLaunch(g, note) {
+  clearInterval(launchWatch);
+  const dirs = gameDirs(g);
+  launchBlurFallback = !dirs.length && g.source !== 'steam';
+  const started = Date.now();
+  let phase = 'starting', stuckAt = 0, screenSize = null, busy = false;
+  send(launcher, 'launch:status', { phase, note });
+  launchWatch = setInterval(async () => {
+    if (busy) return;
+    if (!launching) { clearInterval(launchWatch); return; }
+    busy = true;
+    try {
+      if (!screenSize) screenSize = await helper.call('screen.size').catch(() => null);
+      let wins = [];
+      if (dirs.length) wins = await helper.call('proc.windows', { dirs }, 4000).catch(() => []);
+      let running = wins.length > 0;
+      if (!running && dirs.length) running = (await helper.call('proc.under', { dirs }, 4000).catch(() => [])).length > 0;
+      if (!running && g.source === 'steam') running = String(await steam.runningAppId()) === String(g.steamAppId);
+      const area = screenSize ? screenSize.w * screenSize.h : 0;
+      const big = wins.some((w) => (area ? w.w * w.h >= area * 0.35 : w.w >= 1200));
+      if (big) { finishLaunch(); return; }
+      if (running && phase !== 'loading') { phase = 'loading'; send(launcher, 'launch:status', { phase, note }); }
+      const waited = Date.now() - started;
+      if (!running && waited > 25000 && (!stuckAt || waited - stuckAt > 45000)) {
+        stuckAt = waited;
+        send(launcher, 'launch:status', { phase: 'stuck', note });
+      }
+      if (waited > 5 * 60 * 1000) clearInterval(launchWatch); // stay on the animation, B goes back
+    } finally { busy = false; }
+  }, 700);
+}
+
+function cancelLaunch() {
+  clearInterval(launchWatch);
+  launchWatch = null;
+  launching = false;
   return true;
 }
 
@@ -331,6 +400,7 @@ function registerIpc() {
     return shell.openPath(g.installDir);
   });
   h('game:launch', (id) => launchGame(id));
+  h('launch:cancel', () => cancelLaunch());
   h('game:quit', () => quitGame());
 
   h('settings:get', () => ({
@@ -376,12 +446,23 @@ function registerIpc() {
   h('mixer:setApp', (name, patch) => helper.call('mixer.setApp', { name, ...patch }));
   h('mixer:master', (patch) => helper.call('mixer.master', patch || {}));
 
+  // Visualizer: run its capture start with a user gesture (controller presses don't count as one).
+  ipcMain.handle('viz:gesture', async (e) => {
+    try { await e.sender.executeJavaScript('window.__kbVizStart && window.__kbVizStart()', true); return { ok: true, data: true }; }
+    catch (err) { return { ok: false, error: err.message }; }
+  });
+
   h('spotify:status', () => spotify.status());
   h('spotify:setClientId', (id) => spotify.setClientId(id));
   h('spotify:login', () => spotify.login());
   h('spotify:logout', () => spotify.logout());
   h('spotify:playlists', () => spotify.playlists());
   h('spotify:play', (uri) => spotify.play(uri));
+  h('spotify:player', () => spotify.player());
+  h('spotify:shuffle', (on) => spotify.shuffle(on));
+  h('spotify:repeat', (mode) => spotify.repeat(mode));
+  h('spotify:seek', (ms) => spotify.seek(ms));
+  h('spotify:search', (q) => spotify.search(q));
 }
 
 // ---------------------------------------------------------------- lifecycle
@@ -389,6 +470,14 @@ app.whenReady().then(async () => {
   protocol.handle('kbimg', (req) => {
     const p = decodeURIComponent(new URL(req.url).pathname.slice(1));
     return net.fetch(pathToFileURL(p).toString());
+  });
+
+  // The music visualizer listens to what the PC plays (system loopback). Only our own pages ask,
+  // only while a music view is on screen, and no picker is shown.
+  session.defaultSession.setDisplayMediaRequestHandler((_req, callback) => {
+    desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1, height: 1 } })
+      .then((sources) => callback(sources.length ? { video: sources[0], audio: 'loopback' } : {}))
+      .catch(() => callback({}));
   });
 
   const dir = app.getPath('userData');
@@ -445,6 +534,8 @@ app.whenReady().then(async () => {
 
   screen.on('display-metrics-changed', () => placeLauncher());
 
+  refreshSteamUser();
+  setInterval(refreshSteamUser, 60 * 1000);
   library.refresh(() => pushLibrary()).catch((e) => console.warn(e));
 });
 

@@ -26,6 +26,8 @@ contextBridge.exposeInMainWorld('kb', {
   },
   game: {
     launch: (id) => call('game:launch', id),
+    cancel: () => call('launch:cancel'),
+    onStatus: on('launch:status'),
     quit: () => call('game:quit')
   },
   settings: {
@@ -77,7 +79,13 @@ contextBridge.exposeInMainWorld('kb', {
     login: () => call('spotify:login'),
     logout: () => call('spotify:logout'),
     playlists: () => call('spotify:playlists'),
-    play: (uri) => call('spotify:play', uri)
+    play: (uri) => call('spotify:play', uri),
+    player: () => call('spotify:player'),
+    shuffle: (on) => call('spotify:shuffle', on),
+    repeat: (mode) => call('spotify:repeat', mode),
+    seek: (ms) => call('spotify:seek', ms),
+    search: (q) => call('spotify:search', q)
   },
+  viz: { request: () => call('viz:gesture') },
   quit: () => call('app:quit')
 });

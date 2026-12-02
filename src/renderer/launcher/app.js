@@ -1,6 +1,7 @@
 import sounds from '../shared/sounds.js';
 import { createInput, moveFocus } from '../shared/input.js';
 import { focusRing, jelly, morphFrom, morphInto, stretchTo } from '../shared/motion.js';
+import { Visualizer } from '../shared/visualizer.js';
 
 const api = window.kb || (await import('./mock.js')).default;
 const $ = (id) => document.getElementById(id);
@@ -240,6 +241,57 @@ function showEmptyHero() {
   $('heroTimeWrap').hidden = true;
 }
 
+// Average colour of the artwork, favouring saturated pixels, lifted to a pleasant brightness.
+const tintCache = new Map();
+function artTint(url, fallbackHue) {
+  if (tintCache.has(url)) return Promise.resolve(tintCache.get(url));
+  const fallback = () => {
+    const c = `hsl(${fallbackHue} 60% 45%)`;
+    const el = document.createElement('i');
+    el.style.color = c;
+    document.body.appendChild(el);
+    const m = getComputedStyle(el).color.match(/\d+/g).map(Number);
+    el.remove();
+    return m.slice(0, 3);
+  };
+  if (!url) return Promise.resolve(fallback());
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const c = document.createElement('canvas');
+        c.width = c.height = 24;
+        const x = c.getContext('2d', { willReadFrequently: true });
+        x.drawImage(img, 0, 0, 24, 24);
+        const d = x.getImageData(0, 0, 24, 24).data;
+        let r = 0, g = 0, b = 0, w = 0;
+        for (let i = 0; i < d.length; i += 4) {
+          const max = Math.max(d[i], d[i + 1], d[i + 2]), min = Math.min(d[i], d[i + 1], d[i + 2]);
+          const sat = max ? (max - min) / max : 0;
+          const weight = 0.15 + sat * sat * 2 + (max > 40 ? 0.2 : 0);
+          r += d[i] * weight; g += d[i + 1] * weight; b += d[i + 2] * weight; w += weight;
+        }
+        let rgb = [r / w, g / w, b / w];
+        const peak = Math.max(...rgb) || 1;
+        const lift = Math.min(2.2, 190 / peak);                 // bright enough to tint, never neon
+        rgb = rgb.map((v) => Math.round(Math.min(255, v * lift)));
+        tintCache.set(url, rgb);
+        resolve(rgb);
+      } catch { resolve(fallback()); } // canvas tainted (no CORS)
+    };
+    img.onerror = () => resolve(fallback());
+    img.src = url;
+  });
+}
+
+function setTint(rgb) {
+  const st = document.body.style;
+  st.setProperty('--tr', rgb[0]);
+  st.setProperty('--tg', rgb[1]);
+  st.setProperty('--tb', rgb[2]);
+}
+
 function setBackground(g) {
   const h = hue(g.name);
   const st = document.body.style;
@@ -254,6 +306,8 @@ function setBackground(g) {
     const [show, hide] = bgFlip ? [a, b] : [b, a];
     bgFlip = !bgFlip;
     hide.classList.remove('on');
+    artTint(u || (g.art && g.art.tile), h).then((rgb) => { if (token === bgToken) setTint(rgb); });
+    document.body.classList.toggle('has-art', !!u);
     if (!u) { show.classList.remove('on'); return; }
     show.style.backgroundImage = `url("${u}")`;
     show.classList.toggle('soft', u !== hero && u !== hero2);
@@ -268,7 +322,12 @@ async function pollMedia() {
   let m = null;
   try { m = await api.media.info(); } catch { /* helper missing */ }
   const np = $('np');
-  if (!m || !m.running) { np.hidden = true; return; }
+  const linked = !!(S.spotify && S.spotify.loggedIn);
+  if (!m || !m.running) {
+    np.hidden = !linked;
+    if (linked) { $('npTitle').textContent = 'Spotify'; $('npArtist').textContent = 'Otvoriť ovládanie hudby'; $('npState').textContent = 'Nehrá'; np.classList.add('paused'); }
+    return;
+  }
   if (m.title) lastTrack = { title: m.title, artist: m.artist || '' };
   const t = lastTrack || { title: 'Spotify', artist: 'Nič nehrá' };
   np.hidden = false;
@@ -432,44 +491,271 @@ function buildOsk() {
   }
 }
 
+function countText(n) { return `${n} ${n === 1 ? 'hra' : n < 5 && n > 0 ? 'hry' : 'hier'}`; }
+
 function setQuery(q) {
-  S.query = q;
   if ($('searchInput').value !== q) $('searchInput').value = q;
+  if (S.oskFor === 'music') { S.mquery = q; musicSearchSoon(q); return; }
+  S.query = q;
   renderGrid();
-  const n = libGames().length;
-  $('oskCount').textContent = q ? `${n} ${n === 1 ? 'hra' : n < 5 && n > 0 ? 'hry' : 'hier'}` : '';
+  $('oskCount').textContent = q ? countText(libGames().length) : '';
 }
 
 function oskPress(b) {
   b.classList.add('tap');
   setTimeout(() => b.classList.remove('tap'), 140);
   sounds.type();
-  if (b.dataset.ch) setQuery(S.query + b.dataset.ch);
-  else if (b.dataset.act === 'space') setQuery(S.query + ' ');
-  else if (b.dataset.act === 'back') setQuery(S.query.slice(0, -1));
+  const cur = S.oskFor === 'music' ? (S.mquery || '') : S.query;
+  if (b.dataset.ch) setQuery(cur + b.dataset.ch);
+  else if (b.dataset.act === 'space') setQuery(cur + ' ');
+  else if (b.dataset.act === 'back') setQuery(cur.slice(0, -1));
   else if (b.dataset.act === 'clear') setQuery('');
   else if (b.dataset.act === 'done') closeSearch(true);
 }
 
-function openSearch() {
-  if (S.screen !== 'library') setScreen('library', { focus: false });
+// One keyboard for both: game search in the library, music search in the Spotify center.
+function openSearch(forWhat = 'library') {
+  if (forWhat === 'music' && !(S.spotify && S.spotify.loggedIn)) {
+    sounds.error();
+    notify('Hľadanie hudby potrebuje prepojený Spotify účet (Nastavenia › Spotify)', 'music');
+    return;
+  }
+  S.oskFor = forWhat;
+  $('musicHub').classList.toggle('msearch', forWhat === 'music');
+  if (forWhat === 'library' && S.screen !== 'library') setScreen('library', { focus: false });
   S.modal = 'osk';
   $('osk').hidden = false;
-  document.body.classList.add('searching');
+  document.body.classList.toggle('searching', forWhat === 'library');
+  $('searchInput').placeholder = forWhat === 'music' ? 'Skladba, interpret alebo playlist' : 'Názov hry';
   sounds.open();
-  setQuery(S.query);
-  morphFrom($('osk'), $('searchBtn'), { radius: '1.3rem', duration: 680 });
+  setQuery(forWhat === 'music' ? (S.mquery || '') : S.query);
+  morphFrom($('osk'), forWhat === 'music' ? $('mhSearchBtn') : $('searchBtn'), { radius: '1.3rem', duration: 680 });
   $('oskKeys').querySelector('.key[data-ch="a"]').focus({ preventScroll: true });
 }
 
 function closeSearch(keep) {
-  S.modal = null;
-  morphInto($('osk'), $('searchBtn')).then(() => { if (S.modal !== 'osk') $('osk').hidden = true; });
+  const forWhat = S.oskFor || 'library';
+  S.modal = forWhat === 'music' ? 'music' : null;
+  const from = forWhat === 'music' ? $('mhSearchBtn') : $('searchBtn');
+  morphInto($('osk'), from).then(() => { if (S.modal !== 'osk') $('osk').hidden = true; });
+  sounds.close();
+  if (forWhat === 'music') {
+    $('musicHub').classList.remove('msearch');
+    if (!keep) { S.mquery = ''; loadShelf(); }
+    const first = $('mhStrip').querySelector('.mi');
+    (first || $('mhSearchBtn')).focus({ preventScroll: true });
+    return;
+  }
   document.body.classList.remove('searching');
   if (!keep) setQuery('');
-  sounds.close();
   const first = $('grid').querySelector('.gcard');
   (first || $('searchBtn')).focus({ preventScroll: true });
+}
+
+// ---------------------------------------------------------------- Spotify center
+const MH = { viz: null, timer: 0, tick: 0, state: null, playlists: null, vol: null, searchTimer: 0, searchToken: 0 };
+const fmtTime = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+
+async function openMusic() {
+  if (S.modal) return;
+  S.modal = 'music';
+  const hub = $('musicHub');
+  hub.hidden = false;
+  hub.classList.remove('out');
+  sounds.open();
+  morphFrom($('mhWrap'), $('np'), { radius: '1.4rem', duration: 720 });
+  if (!MH.viz) {
+    MH.viz = new Visualizer($('mhViz'), api);
+    MH.viz.onFrame = (lv) => hub.style.setProperty('--beat', lv.bass.toFixed(3));
+  }
+  MH.viz.start();
+  const linked = !!(S.spotify && S.spotify.loggedIn);
+  $('mhShuffle').hidden = !linked;
+  $('mhRepeat').hidden = !linked;
+  $('mhProg').classList.toggle('off', !linked);
+  $('mhProg').classList.toggle('focusable', linked);
+  $('mhPlay').focus({ preventScroll: true });
+  MH.tick = 0;
+  clearInterval(MH.timer);
+  MH.timer = setInterval(() => { if (++MH.tick % 4 === 0) refreshMusic(); paintProgress(); }, 250);
+  refreshMusic(true);
+  loadVolume();
+  if (!S.mquery) loadShelf();
+}
+
+function closeMusic() {
+  if (S.modal !== 'music') return;
+  S.modal = null;
+  clearInterval(MH.timer);
+  if (MH.viz) MH.viz.stop();
+  const hub = $('musicHub');
+  hub.classList.add('out');
+  morphInto($('mhWrap'), $('np'));
+  setTimeout(() => { if (S.modal !== 'music') { hub.hidden = true; hub.classList.remove('out'); } }, 360);
+  sounds.close();
+  $('np').focus({ preventScroll: true });
+  pollMedia();
+}
+
+async function refreshMusic(first = false) {
+  let st = null, local = null;
+  if (S.spotify && S.spotify.loggedIn) { try { st = await api.spotify.player(); } catch { /* not premium / offline */ } }
+  try { local = await api.media.info(); } catch { /* */ }
+  if (S.modal !== 'music' && S.modal !== 'osk') return;
+  if (local && local.title) lastTrack = { title: local.title, artist: local.artist || '' };
+  const title = (st && st.title) || (lastTrack && lastTrack.title) || (local && local.running ? 'Spotify' : 'Spotify nebeží');
+  const artist = (st && st.artists) || (lastTrack && lastTrack.artist) || (local && local.running ? '' : 'Spusti Spotify na PC');
+  const playing = st && st.title ? st.isPlaying : !!(local && local.playing);
+  const prev = MH.state;
+  MH.state = { ...(st || {}), title, artist, playing, fetchedAt: Date.now() };
+  const hub = $('musicHub');
+  hub.classList.toggle('paused', !playing);
+  $('mhState').textContent = playing ? 'Hrá' : 'Pozastavené';
+  $('mhDevice').textContent = (st && st.device) || '';
+  if (!prev || prev.title !== title) {
+    for (const id of ['mhTitle', 'mhArtist']) replay($(id), 'swap', 700);
+  }
+  $('mhTitle').textContent = title;
+  $('mhArtist').textContent = artist;
+  $('mhAlbum').textContent = (st && st.album) || '';
+  $('mhShuffle').classList.toggle('on', !!(st && st.shuffle));
+  const rep = $('mhRepeat');
+  rep.classList.toggle('on', !!(st && st.repeat && st.repeat !== 'off'));
+  rep.classList.toggle('track', !!(st && st.repeat === 'track'));
+  const img = st && st.image;
+  if (first || !prev || prev.image !== img) {
+    const art = $('mhArt');
+    art.classList.toggle('has-img', !!img);
+    art.style.backgroundImage = img ? `url("${img}")` : '';
+    artTint(img, 140).then((rgb) => {
+      hub.style.setProperty('--mr', rgb[0]); hub.style.setProperty('--mg', rgb[1]); hub.style.setProperty('--mb', rgb[2]);
+      if (MH.viz) MH.viz.setColors(img ? rgb : [30, 215, 96]);
+    });
+  }
+  paintProgress();
+}
+
+function paintProgress() {
+  const st = MH.state;
+  if (!st || !st.duration) { $('mhBar').style.width = '0%'; $('mhPos').textContent = '–'; $('mhDur').textContent = '–'; return; }
+  const pos = Math.min(st.duration, (st.progress || 0) + (st.playing ? Date.now() - st.fetchedAt : 0));
+  $('mhBar').style.width = (100 * pos / st.duration).toFixed(2) + '%';
+  $('mhPos').textContent = fmtTime(pos);
+  $('mhDur').textContent = fmtTime(st.duration);
+}
+
+async function musicKey(key, btn) {
+  if (btn) jelly(btn);
+  sounds.toggle();
+  try { await api.media.key(key); } catch (e) { notify(e.message, 'warn'); }
+  setTimeout(() => refreshMusic(), 450);
+}
+
+async function seekBy(ms) {
+  const st = MH.state;
+  if (!st || !st.duration || !(S.spotify && S.spotify.loggedIn)) return;
+  const pos = Math.min(st.duration - 1000, Math.max(0, (st.progress || 0) + (st.playing ? Date.now() - st.fetchedAt : 0) + ms));
+  Object.assign(st, { progress: pos, fetchedAt: Date.now() });
+  paintProgress();
+  sounds.move();
+  clearTimeout(MH.seekTimer);
+  MH.seekTimer = setTimeout(() => api.spotify.seek(pos).catch((e) => notify(e.message, 'warn')), 250);
+}
+
+async function loadVolume() {
+  const sl = $('mhVol');
+  try {
+    const mx = await api.mixer.list();
+    const sp = mx.apps.find((a) => a.name.toLowerCase() === 'spotify');
+    MH.vol = sp ? { name: sp.name, v: sp.volume, muted: sp.muted } : null;
+  } catch { MH.vol = null; }
+  sl.hidden = !MH.vol;
+  paintVolume();
+}
+
+function paintVolume() {
+  if (!MH.vol) return;
+  const sl = $('mhVol');
+  sl.querySelector('.sl-fill').style.width = Math.round(MH.vol.v * 100) + '%';
+  sl.querySelector('.sl-val').textContent = MH.vol.muted ? 'Ticho' : Math.round(MH.vol.v * 100) + ' %';
+  sl.classList.toggle('muted', MH.vol.muted);
+}
+
+function volAdjust(d) {
+  if (!MH.vol) return;
+  MH.vol.v = Math.max(0, Math.min(1, Math.round((MH.vol.v + d) * 20) / 20));
+  paintVolume();
+  sounds.move();
+  clearTimeout(MH.volTimer);
+  MH.volTimer = setTimeout(() => api.mixer.setApp(MH.vol.name, { volume: MH.vol.v }).catch((e) => notify(e.message, 'warn')), 70);
+}
+
+function renderShelf(title, items, note) {
+  $('mhShelfTitle').textContent = title;
+  const strip = $('mhStrip');
+  strip.innerHTML = '';
+  if (note) {
+    const p = document.createElement('p');
+    p.className = 'mh-note';
+    p.textContent = note;
+    strip.appendChild(p);
+    return;
+  }
+  items.forEach((it, i) => {
+    const b = document.createElement('button');
+    b.className = 'mi focusable' + (it.round ? ' round' : '');
+    b.style.setProperty('--i', Math.min(i, 20));
+    b.innerHTML = '<span class="mi-cover"></span><b></b><small></small>';
+    const cover = b.querySelector('.mi-cover');
+    if (it.image) cover.style.backgroundImage = `url("${it.image}")`;
+    else cover.textContent = (it.name || '?').slice(0, 1).toUpperCase();
+    b.querySelector('b').textContent = it.name;
+    b.querySelector('small').textContent = it.sub || '';
+    b.addEventListener('focus', () => { sounds.move(); b.scrollIntoView({ inline: 'nearest', block: 'nearest' }); });
+    b.addEventListener('click', async () => {
+      try {
+        await api.spotify.play(it.uri);
+        sounds.select();
+        notify(`Hrá ${it.name}`, 'music');
+        setTimeout(() => refreshMusic(), 900);
+      } catch (e) { sounds.error(); notify(e.message, 'warn'); }
+    });
+    strip.appendChild(b);
+  });
+}
+
+async function loadShelf() {
+  if (!(S.spotify && S.spotify.loggedIn)) {
+    renderShelf('Playlisty a hľadanie', [], 'Prepoj Spotify v Nastaveniach (Premium) a uvidíš tu svoje playlisty aj hľadanie hudby. Prehrávanie a hlasitosť fungujú aj bez toho.');
+    return;
+  }
+  if (!MH.playlists) {
+    renderShelf('Tvoje playlisty', [], 'Načítavam playlisty…');
+    try { MH.playlists = await api.spotify.playlists(); } catch (e) { renderShelf('Tvoje playlisty', [], e.message); return; }
+  }
+  if (S.mquery) return;
+  renderShelf('Tvoje playlisty', MH.playlists.map((p) => ({ uri: p.uri, name: p.name, image: p.image, sub: p.count ? `${p.count} skladieb` : 'Playlist' })),
+    MH.playlists.length ? null : 'Nemáš žiadne playlisty.');
+}
+
+function musicSearchSoon(q) {
+  clearTimeout(MH.searchTimer);
+  $('oskCount').textContent = q.trim() ? 'Hľadám…' : '';
+  if (!q.trim()) { loadShelf(); return; }
+  MH.searchTimer = setTimeout(async () => {
+    const token = ++MH.searchToken;
+    try {
+      const r = await api.spotify.search(q);
+      if (token !== MH.searchToken) return;
+      const items = [
+        ...r.tracks.map((t) => ({ uri: t.uri, name: t.name, image: t.image, sub: t.artists })),
+        ...r.artists.map((a) => ({ uri: a.uri, name: a.name, image: a.image, sub: 'Interpret', round: true })),
+        ...r.playlists.map((p) => ({ uri: p.uri, name: p.name, image: p.image, sub: 'Playlist' }))
+      ];
+      $('oskCount').textContent = `${items.length} výsledkov`;
+      renderShelf(`Výsledky pre „${q.trim()}“`, items, items.length ? null : 'Nič sa nenašlo.');
+    } catch (e) { $('oskCount').textContent = ''; notify(e.message, 'warn'); }
+  }, 380);
 }
 
 // ---------------------------------------------------------------- quick menu
@@ -643,6 +929,7 @@ function wireSettings() {
         notify('Dokonči prihlásenie v prehliadači', 'music');
         $('spState').textContent = 'Čakám na prehliadač…';
         S.spotify = await api.spotify.login();
+        MH.playlists = null;
         notify(`Spotify prepojený${S.spotify.user ? ' · ' + S.spotify.user : ''}`, 'music');
       }
     } catch (e) { sounds.error(); notify(e.message, 'warn'); }
@@ -765,6 +1052,23 @@ async function launch(id, sourceEl) {
   if (srcImg) { lt.textContent = ''; const im = new Image(); im.src = srcImg.src; lt.appendChild(im); }
 
   $('lName').textContent = g.name;
+  $('lNote').textContent = '';
+  $('lActions').hidden = true;
+  document.body.classList.remove('launch-loading', 'launch-ready');
+  // the game's artwork fills the screen behind the card, sparks fly out of the tile
+  const art = $('lArt');
+  art.style.backgroundImage = '';
+  loadFirst([g.art && g.art.hero, g.art && g.art.hero2, g.art && g.art.tile]).then((u) => { if (u) art.style.backgroundImage = `url("${u}")`; });
+  const sparks = $('lParticles');
+  if (!sparks.childElementCount) {
+    for (let i = 0; i < 28; i++) {
+      const p = document.createElement('i');
+      p.style.setProperty('--a', `${(i * 137.5) % 360}deg`);
+      p.style.setProperty('--d', `${22 + (i % 5) * 6}rem`);
+      p.style.setProperty('--dl', `${-(i * 0.093).toFixed(2)}s`);
+      sparks.appendChild(p);
+    }
+  }
   const lText = stage.querySelector('.l-text');
   lText.classList.remove('has-logo');
   const lStatus = $('lStatus');
@@ -794,29 +1098,58 @@ async function launch(id, sourceEl) {
     lStatus.textContent = text;
     lStatus.classList.add('swap');
   };
+  S.swapStatus = swapStatus;
   launchTimers.forEach(clearTimeout);
-  launchTimers = [
-    setTimeout(() => swapStatus('Príjemnú zábavu'), 2600),
-    setTimeout(() => swapStatus('Hra sa ešte načítava…'), 9000)
-  ];
+  launchTimers = [];
 
-  try { await api.game.launch(id); }
-  catch (e) { sounds.error(); notify(e.message, 'warn'); endLaunch(); }
+  try {
+    const r = await api.game.launch(id);
+    if (r && r.note) $('lNote').textContent = r.note;
+  } catch (e) { sounds.error(); notify(e.message, 'warn'); endLaunch(); }
+}
+
+// Phases from main: starting → loading (process is up) → ready (its real window is up) or stuck.
+function onLaunchStatus(st) {
+  if (!S.launching || !st) return;
+  const swap = S.swapStatus || ((t) => { $('lStatus').textContent = t; });
+  if (st.note) $('lNote').textContent = st.note;
+  if (st.phase === 'starting') swap('Spúšťam…');
+  else if (st.phase === 'loading') {
+    document.body.classList.add('launch-loading');
+    $('lActions').hidden = true;
+    swap('Hra sa načítava…');
+  } else if (st.phase === 'stuck') {
+    swap('Hra sa zatiaľ nespustila');
+    $('lActions').hidden = false;
+    sounds.notify();
+    $('lWait').focus({ preventScroll: true });
+  } else if (st.phase === 'ready') {
+    $('lActions').hidden = true;
+    document.body.classList.add('launch-ready');
+    swap('Príjemnú zábavu');
+    sounds.select();
+    setTimeout(() => document.body.classList.add('launch-out'), 380);
+  }
+}
+
+async function cancelLaunch() {
+  try { await api.game.cancel(); } catch { /* */ }
+  sounds.back();
+  endLaunch();
+  renderRow({ animate: true });
+  focusSelectedTile();
 }
 
 function endLaunch() {
   launchTimers.forEach(clearTimeout);
   S.launching = false;
-  document.body.classList.remove('launching', 'launch-out');
+  document.body.classList.remove('launching', 'launch-out', 'launch-loading', 'launch-ready');
   document.body.classList.add('returning');
   setTimeout(() => document.body.classList.remove('returning'), 1000);
 }
 
-// The game took focus: finish with the light burst, main hides the window right after.
-window.addEventListener('blur', () => {
-  if (S.launching) document.body.classList.add('launch-out');
-  else document.body.classList.add('paused');
-});
+// While launching, focus may go to a pre-launcher or a Steam dialog: keep animating then.
+window.addEventListener('blur', () => { if (!S.launching) document.body.classList.add('paused'); });
 window.addEventListener('focus', () => document.body.classList.remove('paused'));
 document.addEventListener('visibilitychange', () => document.body.classList.toggle('paused', document.hidden));
 
@@ -856,7 +1189,13 @@ function cycleScreen(dir) {
 function onAction(a) {
   if (swallowed) { swallowed = false; return; } // the press that woke us from idle does nothing else
   if (booting) { finishBoot(); return; }
-  if (S.launching) return;
+  if (S.launching) {
+    const actions = !$('lActions').hidden;
+    if (a === 'back') { cancelLaunch(); return; }
+    if (actions && (a === 'left' || a === 'right')) { if (moveFocus(a, $('lActions'))) sounds.move(); return; }
+    if (actions && a === 'ok' && document.activeElement && document.activeElement.closest('#lActions')) { jelly(document.activeElement); document.activeElement.click(); }
+    return;
+  }
   const active = document.activeElement;
   const typing = active && active.tagName === 'INPUT';
   const dirs = ['up', 'down', 'left', 'right'];
@@ -868,6 +1207,38 @@ function onAction(a) {
     else if (a === 'back' || a === 'y') { sounds.back(); closeQuick(); }
     return;
   }
+  if (S.modal === 'music') {
+    if (a === 'back') { sounds.back(); closeMusic(); return; }
+    if (a === 'x') { musicKey('playpause', $('mhPlay')); return; }
+    if (a === 'lb' || a === 'rb') { musicKey(a === 'rb' ? 'next' : 'prev'); return; }
+    if (a === 'lt' || a === 'rt') { volAdjust(a === 'rt' ? 0.05 : -0.05); return; }
+    if (a === 'y') { openSearch('music'); return; }
+    if ((a === 'left' || a === 'right') && active === $('mhProg')) { seekBy(a === 'right' ? 10000 : -10000); return; }
+    if ((a === 'left' || a === 'right') && active === $('mhVol')) { volAdjust(a === 'right' ? 0.05 : -0.05); return; }
+    if (dirs.includes(a)) {
+      const strip = $('mhStrip');
+      // full-width rows (progress, volume) return to the button you came from, like on a console
+      if (active && active.classList.contains('mc') && (a === 'up' || a === 'down')) MH.lastCtrl = active;
+      const back = MH.lastCtrl && !MH.lastCtrl.hidden ? MH.lastCtrl : $('mhPlay');
+      if ((a === 'down' && active === $('mhProg')) || (a === 'up' && active === $('mhVol'))) { back.focus({ preventScroll: true }); sounds.move(); return; }
+      if (a === 'down' && active && !active.closest('#mhStrip')) {
+        // fall through the player first; from the last row jump to the shelf
+        if (moveFocus('down', $('mhWrap'))) { sounds.move(); return; }
+        const first = strip.querySelector('.mi');
+        if (first) first.focus({ preventScroll: true });
+        return;
+      }
+      if (a === 'up' && active && active.closest('#mhStrip')) { ($('mhVol').hidden ? back : $('mhVol')).focus({ preventScroll: true }); sounds.move(); return; }
+      if (moveFocus(a, active && active.closest('#mhStrip') ? strip : $('mhWrap'))) sounds.move();
+      return;
+    }
+    if (a === 'ok' && active && active.classList.contains('focusable')) {
+      if (active === $('mhVol')) { if (MH.vol) { MH.vol.muted = !MH.vol.muted; paintVolume(); api.mixer.setApp(MH.vol.name, { muted: MH.vol.muted }).catch(() => {}); sounds.toggle(); } return; }
+      jelly(active);
+      active.click();
+    }
+    return;
+  }
   if (S.modal === 'osk') {
     if (typing) {
       if (a === 'ok' || a === 'down') { $('oskKeys').querySelector('.key').focus(); return; }
@@ -876,8 +1247,9 @@ function onAction(a) {
     }
     if (dirs.includes(a)) { if (moveFocus(a, $('oskKeys'))) sounds.move(); else if (a === 'up') $('searchInput').focus(); return; }
     if (a === 'ok' && active && active.classList.contains('key')) { jelly(active); oskPress(active); return; }
-    if (a === 'x') { setQuery(S.query.slice(0, -1)); sounds.type(); return; }
-    if (a === 'y') { setQuery(S.query + ' '); sounds.type(); return; }
+    const cur = S.oskFor === 'music' ? (S.mquery || '') : S.query;
+    if (a === 'x') { setQuery(cur.slice(0, -1)); sounds.type(); return; }
+    if (a === 'y') { setQuery(cur + ' '); sounds.type(); return; }
     if (a === 'menu' || a === 'rt') { closeSearch(true); return; }
     if (a === 'back') closeSearch(false);
     return;
@@ -922,7 +1294,7 @@ function onAction(a) {
   if (a === 'back') {
     sounds.back();
     if (typing) { active.blur(); return; }
-    if (S.screen === 'library' && S.query) { setQuery(''); return; }
+    if (S.screen === 'library' && S.query) { S.oskFor = 'library'; setQuery(''); return; }
     if (S.screen !== 'home') setScreen('home');
     else focusSelectedTile();
     return;
@@ -934,7 +1306,7 @@ function onAction(a) {
     return;
   }
   if (a === 'x') {
-    if (S.screen === 'library') openSearch();
+    if (S.screen === 'library') openSearch('library');
     else if (S.screen === 'home') mediaToggle();
     return;
   }
@@ -955,7 +1327,7 @@ createInput(onAction, () => { if (wake()) swallowed = true; });
 window.addEventListener('keydown', (e) => {
   if ((e.key === '/' || (e.ctrlKey && e.key.toLowerCase() === 'f')) && S.modal !== 'osk' && !S.launching) {
     e.preventDefault();
-    openSearch();
+    openSearch(S.modal === 'music' ? 'music' : 'library');
     requestAnimationFrame(() => $('searchInput').focus());
   }
 });
@@ -991,7 +1363,28 @@ $('playBtn').addEventListener('click', () => {
   launch(S.sel, tile);
 });
 $('moreBtn').addEventListener('click', () => openQuick(S.sel));
-$('searchBtn').addEventListener('click', openSearch);
+$('lWait').addEventListener('click', () => { $('lActions').hidden = true; S.swapStatus && S.swapStatus('Čakám na hru…'); });
+$('lBack').addEventListener('click', () => cancelLaunch());
+if (api.game.onStatus) api.game.onStatus(onLaunchStatus);
+$('searchBtn').addEventListener('click', () => openSearch('library'));
+$('np').addEventListener('click', openMusic);
+document.querySelectorAll('#musicHub .mc').forEach((b) => b.addEventListener('click', async () => {
+  const act = b.dataset.act;
+  if (act === 'play') return musicKey('playpause', b);
+  if (act === 'prev' || act === 'next') return musicKey(act, b);
+  if (act === 'search') return openSearch('music');
+  const st = MH.state || {};
+  try {
+    if (act === 'shuffle') { await api.spotify.shuffle(!st.shuffle); st.shuffle = !st.shuffle; b.classList.toggle('on', st.shuffle); }
+    if (act === 'repeat') {
+      const next = { off: 'context', context: 'track', track: 'off' }[st.repeat || 'off'];
+      await api.spotify.repeat(next); st.repeat = next;
+      b.classList.toggle('on', next !== 'off'); b.classList.toggle('track', next === 'track');
+    }
+    sounds.toggle();
+  } catch (e) { sounds.error(); notify(e.message, 'warn'); }
+}));
+$('mhProg').addEventListener('click', () => musicKey('playpause', $('mhPlay')));
 $('sortBtn').addEventListener('click', () => onAction('menu'));
 $('qmScrim').addEventListener('click', (e) => { if (e.target === $('qmScrim')) closeQuick(); });
 document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => setScreen(t.dataset.screen)));

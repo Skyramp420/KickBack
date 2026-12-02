@@ -71,6 +71,8 @@ const games = raw.map(([name, source, ago, minutes, fav], i) => ({
 
 let settings = { steamGridDbKey: '', overlayButton: 'guideHold', hiddenCount: 2, idleSeconds: 45, sounds: true, reduceMotion: false, vibration: true, version: '0.4.0' };
 const noop = () => () => {};
+let statusCb = null;
+const cover = (seed) => art(seed + 7, 300, 300);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export default {
@@ -84,9 +86,21 @@ export default {
     resetArtwork: async () => games,
     onUpdate: noop
   },
-  game: { launch: async () => true, quit: async () => true },
+  game: {
+    launch: async () => { setTimeout(() => statusCb && statusCb({ phase: 'loading' }), 1500); setTimeout(() => statusCb && statusCb({ phase: new URLSearchParams(location.search).has('stuck') ? 'stuck' : 'ready' }), 4000); return { note: new URLSearchParams(location.search).has('owner') ? 'Hra je na účte aurax2, v Steame si prihlásený ako aurax.' : null }; },
+    cancel: async () => true,
+    onStatus: (cb) => { statusCb = cb; return () => {}; },
+    quit: async () => true
+  },
+  mixer: { list: async () => ({ master: { volume: 0.6, muted: false }, apps: [{ name: 'Spotify', volume: 0.45, muted: false }] }), setApp: async () => 1 },
+  viz: { request: async () => true }, // the preview has no loopback; the idle motion runs instead
   media: { info: async () => ({ running: true, playing: true, artist: 'Daft Punk', title: 'Instant Crush' }), key: async () => true },
-  spotify: { status: async () => ({ clientId: '', loggedIn: false, redirect: 'http://127.0.0.1:43821/callback' }), setClientId: async (id) => ({ clientId: id, loggedIn: false }), login: async () => ({ loggedIn: true, user: 'aurax' }), logout: async () => ({ loggedIn: false }) },
+  spotify: {
+    status: async () => ({ clientId: 'abc', loggedIn: true, user: 'aurax', redirect: 'http://127.0.0.1:43821/callback' }),
+    player: async () => ({ title: 'Instant Crush', artists: 'Daft Punk, Julian Casablancas', album: 'Random Access Memories', image: cover(20), isPlaying: true, progress: 74000, duration: 337000, shuffle: true, repeat: 'context', device: 'PC' }),
+    playlists: async () => ['Chill večer', 'Gaming mix', 'Liked Songs', 'Drive', 'Lo-fi', 'Throwbacks', 'Synthwave', 'Focus'].map((n, i) => ({ uri: 'spotify:playlist:' + i, name: n, image: cover(i * 47), count: 20 + i * 7 })),
+    search: async (q) => { await wait(200); return { tracks: [0, 1, 2, 3].map((i) => ({ uri: 'spotify:track:' + i, name: `${q} ${['Remix', 'Live', '', 'Acoustic'][i]}`.trim(), artists: 'Interpret ' + (i + 1), image: cover(i * 90 + 10) })), artists: [{ uri: 'spotify:artist:1', name: q, image: cover(200) }], playlists: [{ uri: 'spotify:playlist:x', name: `To najlepšie: ${q}`, image: cover(300) }] }; },
+    play: async () => true, shuffle: async () => true, repeat: async () => true, seek: async () => true, setClientId: async (id) => ({ clientId: id, loggedIn: false }), login: async () => ({ loggedIn: true, user: 'aurax' }), logout: async () => ({ loggedIn: false }) },
   overlay: { open: async () => {} },
   onNotify: noop,
   mic: { toggle: async () => true },

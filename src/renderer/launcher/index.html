@@ -71,7 +71,7 @@
     </div>
 
     <!-- Now playing (Spotify) -->
-    <aside class="np glass" id="np" hidden>
+    <button class="np glass focusable" id="np" hidden aria-label="Otvoriť Spotify">
       <div class="np-art" aria-hidden="true">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 12.2V3.4l7-1.4v8.6"/><circle cx="4.3" cy="12.2" r="1.8"/><circle cx="11.3" cy="10.6" r="1.8"/></svg>
         <span class="eq"><i></i><i></i><i></i></span>
@@ -81,8 +81,8 @@
         <b id="npTitle"></b>
         <span id="npArtist"></span>
       </div>
-      <span class="hint"><span class="btn-glyph g-x">X</span></span>
-    </aside>
+      <span class="hint"><span class="btn-glyph g-a">A</span></span>
+    </button>
   </section>
 
   <!-- LIBRARY -->
@@ -107,22 +107,6 @@
       </div>
     </div>
 
-    <!-- On-screen keyboard -->
-    <div class="osk glass" id="osk" hidden>
-      <div class="osk-field">
-        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
-        <input id="searchInput" type="text" placeholder="Názov hry" spellcheck="false" autocomplete="off" aria-label="Hľadať hru">
-        <span class="osk-count" id="oskCount"></span>
-      </div>
-      <div class="osk-keys" id="oskKeys"></div>
-      <div class="osk-hints">
-        <span class="hint"><span class="btn-glyph g-a">A</span>Písať</span>
-        <span class="hint"><span class="btn-glyph g-x">X</span>Zmazať</span>
-        <span class="hint"><span class="btn-glyph g-y">Y</span>Medzera</span>
-        <span class="hint"><span class="btn-glyph g-n">≡</span>Hotovo</span>
-        <span class="hint"><span class="btn-glyph g-b">B</span>Zrušiť</span>
-      </div>
-    </div>
   </section>
 
   <!-- SETTINGS -->
@@ -192,8 +176,73 @@
   </div>
 </div>
 
+
+<!-- Spotify center -->
+<div class="mh" id="musicHub" hidden>
+  <canvas class="mh-viz" id="mhViz"></canvas>
+  <div class="mh-shade"></div>
+  <div class="mh-wrap glass" id="mhWrap">
+    <div class="mh-art" id="mhArt">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 12.2V3.4l7-1.4v8.6"/><circle cx="4.3" cy="12.2" r="1.8"/><circle cx="11.3" cy="10.6" r="1.8"/></svg>
+    </div>
+    <div class="mh-info">
+      <small class="mh-kicker"><span class="mh-dot"></span>Spotify · <span id="mhState">Hrá</span><span id="mhDevice"></span></small>
+      <h2 id="mhTitle">Spotify</h2>
+      <div class="mh-artist" id="mhArtist"></div>
+      <div class="mh-album" id="mhAlbum"></div>
+      <button class="mh-progress focusable" id="mhProg" aria-label="Posun v skladbe">
+        <span id="mhPos">0:00</span><i><u id="mhBar"></u></i><span id="mhDur">0:00</span>
+      </button>
+      <div class="mh-ctrls">
+        <button class="mc focusable" data-act="shuffle" id="mhShuffle" aria-label="Náhodne"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4.5h2.4c1.4 0 2.2.6 3 1.8l1.2 1.7c.8 1.2 1.6 1.8 3 1.8H14M11.8 7.6L14 9.8l-2.2 2.2M2 11.5h2.4c1 0 1.6-.3 2.2-1M9.4 5.5c.5-.6 1.1-1 2.2-1H14M11.8 2.3L14 4.5l-2.2 2.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <button class="mc focusable" data-act="prev" aria-label="Predošlá"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 3v10M13 3.5v9L6 8z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg></button>
+        <button class="mc big focusable" data-act="play" id="mhPlay" aria-label="Prehrať alebo pozastaviť"><svg class="i-pause" viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="3" width="2.6" height="10" rx=".8" fill="currentColor"/><rect x="9.4" y="3" width="2.6" height="10" rx=".8" fill="currentColor"/></svg><svg class="i-play" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 2.8v10.4l8.8-5.2z" fill="currentColor"/></svg></button>
+        <button class="mc focusable" data-act="next" aria-label="Ďalšia"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12 3v10M3 3.5v9L10 8z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg></button>
+        <button class="mc focusable" data-act="repeat" id="mhRepeat" aria-label="Opakovať"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 7V6a2 2 0 0 1 2-2h7.5M10.5 2L12.5 4l-2 2M13 9v1a2 2 0 0 1-2 2H3.5M5.5 14l-2-2 2-2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="rep1">1</b></button>
+        <button class="mc focusable" data-act="search" id="mhSearchBtn" aria-label="Hľadať hudbu"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.5 10.5L14 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+      </div>
+      <button class="sl focusable" id="mhVol" hidden>
+        <span class="sl-ic"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6.2h2.3L8 3.4v9.2L4.8 9.8H2.5z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M10.5 5.6a3.4 3.4 0 0 1 0 4.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></span>
+        <span class="sl-name">Hlasitosť Spotify</span><span class="sl-track"><span class="sl-fill"></span></span><span class="sl-val"></span>
+      </button>
+    </div>
+  </div>
+  <section class="mh-shelf">
+    <h3 id="mhShelfTitle">Tvoje playlisty</h3>
+    <div class="mh-strip" id="mhStrip"></div>
+  </section>
+  <footer class="hints glass-lite mh-hints">
+    <span class="hint"><span class="btn-glyph g-a">A</span>Vybrať</span>
+    <span class="hint"><span class="btn-glyph g-x">X</span>Pauza</span>
+    <span class="hint"><span class="btn-glyph g-n">LB</span><span class="btn-glyph g-n">RB</span>Skladba</span>
+    <span class="hint"><span class="btn-glyph g-n">LT</span><span class="btn-glyph g-n">RT</span>Hlasitosť</span>
+    <span class="hint"><span class="btn-glyph g-y">Y</span>Hľadať</span>
+    <span class="hint"><span class="btn-glyph g-b">B</span>Späť</span>
+  </footer>
+</div>
+
+<!-- On-screen keyboard (library search and Spotify search) -->
+<div class="osk glass" id="osk" hidden>
+  <div class="osk-field">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
+    <input id="searchInput" type="text" placeholder="Názov hry" spellcheck="false" autocomplete="off" aria-label="Hľadať hru">
+    <span class="osk-count" id="oskCount"></span>
+  </div>
+  <div class="osk-keys" id="oskKeys"></div>
+  <div class="osk-hints">
+    <span class="hint"><span class="btn-glyph g-a">A</span>Písať</span>
+    <span class="hint"><span class="btn-glyph g-x">X</span>Zmazať</span>
+    <span class="hint"><span class="btn-glyph g-y">Y</span>Medzera</span>
+    <span class="hint"><span class="btn-glyph g-n">≡</span>Hotovo</span>
+    <span class="hint"><span class="btn-glyph g-b">B</span>Zrušiť</span>
+  </div>
+</div>
+
 <!-- Launch animation stage -->
 <div id="launch" aria-hidden="true">
+  <div class="l-art" id="lArt"></div>
+  <div class="l-tint"></div>
+  <div class="l-particles" id="lParticles"></div>
   <div class="l-flash"></div>
   <div class="l-center">
     <div class="l-rings"><i></i><i></i><i></i></div>
@@ -204,7 +253,14 @@
     <img id="lLogo" alt="">
     <b id="lName"></b>
     <span id="lStatus">Spúšťam…</span>
+    <div class="l-bar"><i></i></div>
+    <p class="l-note" id="lNote"></p>
+    <div class="l-actions" id="lActions" hidden>
+      <button class="chip focusable" id="lWait">Čakať ďalej</button>
+      <button class="chip focusable" id="lBack">Späť do menu</button>
+    </div>
   </div>
+  <div class="l-hint"><span class="hint"><span class="btn-glyph g-b">B</span>Späť do menu</span></div>
 </div>
 
 <!-- Boot intro -->

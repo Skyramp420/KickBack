@@ -51,7 +51,7 @@ export function focusRing({ pad = 5, targetOf } = {}) {
       followFrames--;
       const m = measure();
       if (m) {
-        if (goal && keys.some((k) => Math.abs(m[k] - goal[k]) > 0.5)) followFrames = Math.max(followFrames, 12);
+        if (goal && keys.some((k) => Math.abs(m[k] - goal[k]) > 0.15)) followFrames = Math.max(followFrames, 12);
         goal = m;
       }
     }
@@ -107,6 +107,11 @@ export function focusRing({ pad = 5, targetOf } = {}) {
   });
   document.addEventListener('scroll', () => kick(20), true);
   window.addEventListener('kb-relayout', () => kick(20)); // a morph finished: snap to the final spot
+  // A tile that grows with a springy (overshooting) CSS transition settles in sub-pixel steps at the
+  // end; re-measure whenever any transition/animation finishes so the ring hugs the final edges.
+  const settle = () => { if (visible) kick(10); };
+  document.addEventListener('transitionend', settle, true);
+  document.addEventListener('animationend', settle, true);
   window.addEventListener('resize', () => kick(10));
 
   return { show, hide, kick, el: ring };
