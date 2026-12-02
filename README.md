@@ -2,14 +2,15 @@
 
 Gauč režim pre Windows PC: konzolový launcher hier ovládaný gamepadom a ovládacie centrum namiesto Xbox Game Baru.
 
-## Čo vie (v0.4)
+## Čo vie (v0.5)
 
+- **Pocit ako na konzole:** focus ring, ktorý plynulo „pretečie“ medzi prvkami (pružinová fyzika s jemným prekmitom), jelly stlačenie, menu a panely, ktoré sa rozvinú priamo z dlaždice alebo karty, pružný indikátor sekcií a sklo so svetlom na hranách.
 - **Konzolový launcher:** intro pri štarte, živé pozadie s artworkom hry, dýchajúca žiara na vybranej hre, animácia spustenia hry, šetrič obrazovky s hodinami a notifikácie v rohu. Animácie sa zastavia, keď okno nie je vidieť, takže počas hrania nežerú GPU.
 - **Knižnica:** Steam (s herným časom), Epic a Xbox / Game Pass. **LB/RB** prepínajú kategórie, **X** otvorí vyhľadávanie s klávesnicou na obrazovke, **≡** mení zoradenie a **Y** otvorí možnosti hry (obľúbená, priečinok hry, skryť).
 - **Koniec hry sa rozpozná sám:** KickBack sleduje procesy z priečinka hry (Steam, Epic aj Xbox). Keď hru zavrieš, vráti sa a ukáže, koľko si hral. Pri Epic a Xbox hrách sa herný čas aj počíta.
 - **Ovládacie centrum** namiesto Game Baru (predvolene *podržať* tlačidlo Xbox, alebo View + Menu, prípadne `Ctrl+Alt+O`). Ovládač v ňom ide cez natívny helper, takže funguje aj nad hrou. Obsahuje:
   - **Hudba:** Spotify skladba, play/pauza/ďalšia, hlasitosť Spotify a výber playlistov (po prepojení účtu).
-  - **Zvuk:** hlasitosť celého PC a každej appky zvlášť (hra, Spotify, Discord…).
+  - **Zvuk:** hlasitosť celého PC a každej appky zvlášť (hra, Spotify, Discord…), aj keď appka hrá cez iné zariadenie (Sonar, MixItUp, VoiceMeeter). **LT/RT** menia hlasitosť kdekoľvek v ovládacom centre.
   - **Mikrofón**, **Snímka obrazovky** (do Obrázky › KickBack), **Myš ovládačom**, **Ukončiť hru**.
   - **Klipy:** most do LookAtThis (uložiť klip, krátky klip, nahrávanie, značka).
   - **Napájanie:** uspať, reštartovať, vypnúť PC.
@@ -38,7 +39,7 @@ KickBack si prečíta skratky z nastavení LookAtThis (`%APPDATA%\LookAtThis\set
 | D-pad / ľavá páčka | šípky | pohyb |
 | A | Enter | vybrať / hrať |
 | B | Esc | späť |
-| LT / RT | PageUp / PageDown | sekcie (Hry, Knižnica, Nastavenia) |
+| LT / RT | PageUp / PageDown | sekcie (Hry, Knižnica, Nastavenia) · v ovládacom centre hlasitosť |
 | LB / RB | Q / E | kategórie v knižnici, inde sekcie |
 | X | X alebo `/` | hľadať v knižnici · na domove hudba ⏯ |
 | Y | Y | možnosti hry |
@@ -65,9 +66,7 @@ GitHub Actions (`.github/workflows/build.yml`) pri každom pushi postaví `.exe`
 
 ### Vydanie novej verzie (automatické aktualizácie)
 
-1. Zvýš `version` v `package.json` (napr. `0.3.0`) a commitni.
-2. `git tag v0.3.0 && git push --tags`
-3. CI overí, že tag sedí s verziou, postaví inštalátor a vydá GitHub Release aj s `latest.yml`.
+Stačí zvýšiť `version` v `package.json` a pushnúť na `main`. CI zistí, že táto verzia ešte nemá Release, postaví inštalátor a vydá ho aj s `latest.yml`. Tag `v…` vytvorí samo. Push bez zmeny verzie iba postaví `.exe` (Artifacts).
 
 Nainštalovaný KickBack kontroluje aktualizácie pri štarte a potom každé 4 hodiny. Novú verziu stiahne na pozadí a nainštaluje ju pri zatvorení, alebo hneď z *Nastavenia → Aktualizácie*. Aktualizovať sa vie iba nainštalovaná verzia (Setup), nie spustená z rozbaleného zipu.
 
@@ -82,7 +81,7 @@ Nainštalovaný KickBack kontroluje aktualizácie pri štarte a potom každé 4 
 ## Známe obmedzenia
 
 - Overlay sa nezobrazí nad hrou v **exkluzívnom** fullscreene. Väčšina moderných hier beží v borderless/„optimalizovanom“ fullscreene, tam funguje. Ak nie, prepni hru na *Borderless*.
-- **Myš ovládačom:** ľavá páčka hýbe kurzorom, A je klik, B pravé tlačidlo, pravá páčka scroll, RT zrýchľuje. Ukončíš ju cez View + Menu.
+- **Myš ovládačom:** ľavá páčka hýbe kurzorom (rýchlosť sa prispôsobí rozlíšeniu), A je klik, B pravé tlačidlo, pravá páčka plynulo scrolluje, RT zrýchľuje. Ukončíš ju tlačidlom ovládacieho centra (rovno sa otvorí) alebo cez View + Menu.
 - **Steam overlay a Game Bar** reagujú na krátke stlačenie tlačidla Xbox. KickBack preto predvolene čaká na *podržanie* (Nastavenia → Overlay otvára). Ak chceš úplný pokoj: v Steame *Nastavenia → Ovládač → „Tlačidlo Guide zameria Steam“* vypni, Game Bar vypni v *Nastavenia Windows → Hry → Game Bar*, alebo v KickBacku nastav „Iba View + Menu“.
 - Spotify: názov skladby sa číta z okna Spotify. Počas pauzy ho Spotify neukazuje, preto KickBack zobrazí poslednú známu skladbu.
 - Hry, ktoré sa spúšťajú cez iný launcher (EA app, Ubisoft Connect), nemusia byť rozpoznané ako ukončené. Vtedy použi ovládacie centrum → KickBack.

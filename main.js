@@ -129,6 +129,7 @@ function createOverlay() {
 
 async function showOverlay(mode = 'full', extra = {}) {
   if (!overlay || overlay.isDestroyed()) createOverlay();
+  if (mode === 'full' && mouseMode) { mouseMode = false; helper.call('pad.mouse', { on: false }).catch(() => {}); }
   const d = screen.getPrimaryDisplay();
   overlay.setBounds(d.bounds);
   if (mode === 'full') {
@@ -195,6 +196,7 @@ function setMouseMode(on) {
     hideOverlay({ refocusGame: false });
     rumble(60, 0.3);
   }
+  send(overlay, 'mouse:mode', mouseMode);
   return mouseMode;
 }
 
@@ -408,7 +410,8 @@ app.whenReady().then(async () => {
     // View + Menu always works as a fallback.
     const trigger = store.get('overlayButton') || 'guideHold';
     if (ev.type !== trigger && ev.type !== 'combo') return;
-    if (mouseMode) { setMouseMode(false); return; }
+    // In mouse mode the same button ends it and opens the control center right away.
+    if (mouseMode) { setMouseMode(false); setTimeout(() => showOverlay('full'), 60); return; }
     if (overlayMode === 'full') hideOverlay();
     else if (launcher && launcher.isVisible() && launcher.isFocused()) send(launcher, 'pad:guide');
     else showOverlay('full');

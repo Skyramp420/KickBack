@@ -1,5 +1,9 @@
 name: Build KickBack
 
+# Every push builds the app. A push to main whose package.json version has no GitHub Release yet
+# also publishes that release (with latest.yml), which installed copies use to update themselves.
+# So releasing = bump "version" in package.json and push. Tags v* still work too.
+
 on:
   push:
     branches: [main]
@@ -9,6 +13,10 @@ on:
 
 permissions:
   contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   windows:
@@ -37,23 +45,34 @@ jobs:
           Write-Host $out
           if ($out -notmatch '"data":"pong"') { throw 'Helper neodpovedá' }
 
-      - name: Tag matches package.json version
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Release or just build?
+        id: plan
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          if ("v$v" -ne "${{ github.ref_name }}") { throw "Tag ${{ github.ref_name }} nesedí s verziou v package.json ($v). Zvýš verziu a otaguj znova." }
+          $release = $false
+          if ("${{ github.ref }}".StartsWith('refs/tags/v')) {
+            if ("v$v" -ne "${{ github.ref_name }}") { throw "Tag ${{ github.ref_name }} nesedí s verziou v package.json ($v)." }
+            $release = $true
+          } elseif ("${{ github.event_name }}" -eq 'push' -and "${{ github.ref }}" -eq 'refs/heads/main') {
+            gh release view "v$v" --repo "${{ github.repository }}" *> $null
+            if ($LASTEXITCODE -ne 0) { $release = $true; Write-Host "Verzia $v ešte nie je vydaná, vydávam." }
+            else { Write-Host "Verzia $v už existuje, iba build." }
+            $global:LASTEXITCODE = 0
+          }
+          "release=$($release.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+          "version=$v" >> $env:GITHUB_OUTPUT
 
       - name: Package
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        if: steps.plan.outputs.release != 'true'
         run: npx electron-builder --win --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
 
-      # On a version tag: build and publish a GitHub Release with latest.yml,
-      # which installed copies of KickBack use to update themselves.
       - name: Package and publish release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: steps.plan.outputs.release == 'true'
         run: npx electron-builder --win --publish always
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false

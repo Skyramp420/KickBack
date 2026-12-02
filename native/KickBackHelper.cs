@@ -769,15 +769,44 @@ namespace KickBack
             catch (Exception) { return ""; }
         }
 
-        // Every active audio session on the default output, as (process name -> volume objects).
+        // Every active audio session on every active output (default device first). Apps routed to a
+        // virtual device (Sonar, MixItUp, VoiceMeeter...) are not on the default one.
         static List<KeyValuePair<string, ISimpleAudioVolume>> Sessions()
         {
             var list = new List<KeyValuePair<string, ISimpleAudioVolume>>();
+            var en = (IMMDeviceEnumerator)Activator.CreateInstance(Type.GetTypeFromCLSID(CLSID_Enumerator));
+            var devices = new List<IMMDevice>();
+            string defId = null;
+            IMMDevice def;
+            if (en.GetDefaultAudioEndpoint(0, 0, out def) == 0) { devices.Add(def); def.GetId(out defId); }
+            IMMDeviceCollection col;
+            if (en.EnumAudioEndpoints(0, 1, out col) == 0)
+            {
+                uint count;
+                col.GetCount(out count);
+                for (uint i = 0; i < count; i++)
+                {
+                    IMMDevice d;
+                    if (col.Item(i, out d) != 0) continue;
+                    string id;
+                    d.GetId(out id);
+                    if (id != defId) devices.Add(d);
+                }
+            }
+            foreach (var dev in devices)
+            {
+                try { AddSessions(dev, list); } catch (Exception) { /* device went away */ }
+            }
+            return list;
+        }
+
+        static void AddSessions(IMMDevice dev, List<KeyValuePair<string, ISimpleAudioVolume>> list)
+        {
             object o;
-            DefaultOutput().Activate(ref IID_SessionManager2, 23, IntPtr.Zero, out o);
+            if (dev.Activate(ref IID_SessionManager2, 23, IntPtr.Zero, out o) != 0) return;
             var mgr = (IAudioSessionManager2)o;
             IAudioSessionEnumerator en;
-            if (mgr.GetSessionEnumerator(out en) != 0) return list;
+            if (mgr.GetSessionEnumerator(out en) != 0) return;
             int count;
             en.GetCount(out count);
             for (int i = 0; i < count; i++)
@@ -797,7 +826,6 @@ namespace KickBack
                 if (name.Length == 0) continue;
                 list.Add(new KeyValuePair<string, ISimpleAudioVolume>(name, vol));
             }
-            return list;
         }
 
         public static object List()
@@ -1039,6 +1067,7 @@ namespace KickBack
             var guideDown = new int[4];      // tick when Guide went down, 0 = up
             var guideHoldSent = new bool[4];
             var dirNext = new int[4, 4];     // next repeat tick per controller/direction, 0 = not held
+            var trigNext = new int[4, 2];    // same for LT / RT (analog, treated as buttons with repeat)
             while (true)
             {
                 int now = Environment.TickCount;
@@ -1086,6 +1115,16 @@ namespace KickBack
                             if (combo && (BTN_MASK[k] == BACK || BTN_MASK[k] == START)) continue;
                             if ((b & BTN_MASK[k]) != 0 && (was & BTN_MASK[k]) == 0) Emit(emit, "button", i, BTN_NAME[k]);
                         }
+                        bool[] trig = { s.lt > 110, s.rt > 110 };
+                        for (int t = 0; t < 2; t++)
+                        {
+                            if (!trig[t]) { trigNext[i, t] = 0; continue; }
+                            if (trigNext[i, t] == 0 || now - trigNext[i, t] >= 0)
+                            {
+                                trigNext[i, t] = now + (trigNext[i, t] == 0 ? REPEAT_FIRST : REPEAT_NEXT);
+                                Emit(emit, "button", i, t == 0 ? "lt" : "rt");
+                            }
+                        }
                         bool[] dirs = Dirs(s);
                         for (int d = 0; d < 4; d++)
                         {
@@ -1108,33 +1147,60 @@ namespace KickBack
                     }
                     prev[i] = b;
                 }
-                Thread.Sleep(16);
+                if (!MouseMode) lastTick = 0;
+                Thread.Sleep(MouseMode ? 8 : 16);
             }
         }
 
-        static double fracX = 0, fracY = 0;
-        static int scrollAcc = 0;
+        [DllImport("user32.dll")]
+        static extern int GetSystemMetrics(int index);
 
-        static double Axis(short v)
+        static double fracX = 0, fracY = 0, velX = 0, velY = 0, scrollAcc = 0;
+        static readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+        static double lastTick = 0;
+
+        // Radial dead zone + ease-in curve: precise when barely pushed, fast at the edge.
+        static void Stick(short x, short y, out double ox, out double oy)
         {
-            double a = v / 32767.0;
-            double dead = 0.18;
-            if (Math.Abs(a) < dead) return 0;
-            double t = (Math.Abs(a) - dead) / (1 - dead);
-            return Math.Sign(a) * t * t; // ease-in: precise when slow, fast when pushed
+            double ax = x / 32767.0, ay = y / 32767.0;
+            double mag = Math.Sqrt(ax * ax + ay * ay);
+            const double dead = 0.14;
+            if (mag < dead) { ox = 0; oy = 0; return; }
+            double t = Math.Min(1, (mag - dead) / (1 - dead));
+            double curved = Math.Pow(t, 2.1);
+            ox = ax / mag * curved;
+            oy = ay / mag * curved;
         }
 
         static void MouseStep(XINPUT_STATE s, ushort was)
         {
-            double speed = 26 + (s.rt / 255.0) * 30;      // RT = turbo
-            fracX += Axis(s.lx) * speed;
-            fracY += -Axis(s.ly) * speed;
+            double now = clock.Elapsed.TotalSeconds;
+            double dt = lastTick == 0 ? 0.008 : Math.Min(0.05, now - lastTick);
+            lastTick = now;
+
+            // Speed in pixels per second, scaled to the screen so 1440p and 4K feel the same as 1080p.
+            double scale = Math.Max(1, GetSystemMetrics(1) / 1080.0);
+            double max = (1500 + (s.rt / 255.0) * 2300) * scale;   // RT = turbo
+            double sx, sy;
+            Stick(s.lx, s.ly, out sx, out sy);
+            double tx = sx * max, ty = -sy * max;
+            // Short smoothing so the cursor glides instead of jumping between steps.
+            double k = Math.Min(1, dt * 22);
+            velX += (tx - velX) * k;
+            velY += (ty - velY) * k;
+            if (tx == 0 && Math.Abs(velX) < 5) velX = 0;
+            if (ty == 0 && Math.Abs(velY) < 5) velY = 0;
+            fracX += velX * dt;
+            fracY += velY * dt;
             int dx = (int)fracX, dy = (int)fracY;
             fracX -= dx; fracY -= dy;
             if (dx != 0 || dy != 0) mouse_event(0x0001, dx, dy, 0, UIntPtr.Zero);
 
-            scrollAcc += (int)(Axis(s.ry) * 40);
-            if (Math.Abs(scrollAcc) >= 120) { mouse_event(0x0800, 0, 0, scrollAcc, UIntPtr.Zero); scrollAcc = 0; }
+            // Right stick scrolls smoothly (small wheel deltas, most apps handle them).
+            double rx, ry;
+            Stick(s.rx, s.ry, out rx, out ry);
+            scrollAcc += ry * 1400 * dt;
+            if (Math.Abs(scrollAcc) >= 15) { int d = (int)scrollAcc; mouse_event(0x0800, 0, 0, d, UIntPtr.Zero); scrollAcc -= d; }
 
             ushort b = s.buttons;
             if ((b & 0x1000) != 0 && (was & 0x1000) == 0) mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);

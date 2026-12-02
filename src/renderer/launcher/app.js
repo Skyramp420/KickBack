@@ -1,9 +1,11 @@
 import sounds from '../shared/sounds.js';
 import { createInput, moveFocus } from '../shared/input.js';
+import { focusRing, jelly, morphFrom, morphInto, stretchTo } from '../shared/motion.js';
 
 const api = window.kb || (await import('./mock.js')).default;
 const $ = (id) => document.getElementById(id);
 const rem = () => parseFloat(getComputedStyle(document.documentElement).fontSize);
+const ring = focusRing();
 
 const S = {
   games: [],
@@ -191,6 +193,7 @@ function scrollRow(tile) {
   const step = 9.4 * rem();
   const x = Math.max(0, tile.offsetLeft - 4 * step);
   $('row').style.transform = `translateX(${-x}px)`;
+  ring.kick(40);
 }
 
 function select(id) {
@@ -455,12 +458,13 @@ function openSearch() {
   document.body.classList.add('searching');
   sounds.open();
   setQuery(S.query);
-  requestAnimationFrame(() => $('oskKeys').querySelector('.key[data-ch="a"]').focus({ preventScroll: true }));
+  morphFrom($('osk'), $('searchBtn'), { radius: '1.3rem', duration: 680 });
+  $('oskKeys').querySelector('.key[data-ch="a"]').focus({ preventScroll: true });
 }
 
 function closeSearch(keep) {
   S.modal = null;
-  $('osk').hidden = true;
+  morphInto($('osk'), $('searchBtn')).then(() => { if (S.modal !== 'osk') $('osk').hidden = true; });
   document.body.classList.remove('searching');
   if (!keep) setQuery('');
   sounds.close();
@@ -502,11 +506,15 @@ function openQuick(id) {
     list.appendChild(b);
   }
   S.qmReturn = document.activeElement;
+  const from = S.qmReturn && S.qmReturn.classList && S.qmReturn.classList.contains('focusable')
+    ? (S.qmReturn.querySelector('.face') || S.qmReturn) : null;
+  S.qmFrom = from;
   const scrim = $('qmScrim');
   scrim.classList.remove('out');
   scrim.hidden = false;
   sounds.open();
-  requestAnimationFrame(() => list.firstChild.focus({ preventScroll: true }));
+  morphFrom($('qm'), from, { radius: '1.9rem' });
+  list.firstChild.focus({ preventScroll: true });
 }
 
 function closeQuick() {
@@ -514,7 +522,9 @@ function closeQuick() {
   S.modal = null;
   const scrim = $('qmScrim');
   scrim.classList.add('out');
-  setTimeout(() => { scrim.hidden = true; scrim.classList.remove('out'); }, 220);
+  const from = S.qmFrom && S.qmFrom.isConnected ? S.qmFrom : null;
+  morphInto($('qm'), from).then(() => { if (S.modal !== 'qm') { scrim.hidden = true; scrim.classList.remove('out'); } });
+  if (!from) setTimeout(() => { if (S.modal !== 'qm') { scrim.hidden = true; scrim.classList.remove('out'); } }, 240);
   const back = S.qmReturn;
   if (back && document.contains(back)) back.focus({ preventScroll: true });
 }
@@ -687,11 +697,12 @@ function onUpdateStatus(u) {
 }
 
 // ---------------------------------------------------------------- screens & tabs
-function moveTabIndicator() {
+let tabPrev = null;
+function moveTabIndicator(animate = true) {
   const on = document.querySelector(`.tab[data-screen="${S.screen}"]`);
-  const ind = $('tabInd');
-  ind.style.width = on.offsetWidth + 'px';
-  ind.style.transform = `translateX(${on.offsetLeft}px)`;
+  const next = { left: on.offsetLeft, width: on.offsetWidth };
+  stretchTo($('tabInd'), next.left, next.width, animate ? tabPrev : null);
+  tabPrev = next;
 }
 
 const HINTS = {
@@ -853,7 +864,7 @@ function onAction(a) {
   // ---- modals first
   if (S.modal === 'qm') {
     if (dirs.includes(a)) { if (moveFocus(a, $('qmList'))) sounds.move(); }
-    else if (a === 'ok' && active && active.classList.contains('qm-item')) { sounds.select(); active.click(); }
+    else if (a === 'ok' && active && active.classList.contains('qm-item')) { sounds.select(); jelly(active); active.click(); }
     else if (a === 'back' || a === 'y') { sounds.back(); closeQuick(); }
     return;
   }
@@ -864,7 +875,7 @@ function onAction(a) {
       return;
     }
     if (dirs.includes(a)) { if (moveFocus(a, $('oskKeys'))) sounds.move(); else if (a === 'up') $('searchInput').focus(); return; }
-    if (a === 'ok' && active && active.classList.contains('key')) { oskPress(active); return; }
+    if (a === 'ok' && active && active.classList.contains('key')) { jelly(active); oskPress(active); return; }
     if (a === 'x') { setQuery(S.query.slice(0, -1)); sounds.type(); return; }
     if (a === 'y') { setQuery(S.query + ' '); sounds.type(); return; }
     if (a === 'menu' || a === 'rt') { closeSearch(true); return; }
@@ -902,6 +913,7 @@ function onAction(a) {
     if (typing) { active.blur(); active.dispatchEvent(new Event('change')); return; }
     if (active && active.classList.contains('focusable')) {
       if (!active.closest('.row') && !active.classList.contains('gcard')) sounds.select();
+      jelly(active);
       active.click();
     }
     return;
@@ -957,7 +969,7 @@ function finishBoot() {
   document.body.classList.replace('booting', 'booted');
   replay($('row'), 'enter', 1400);
   replay($('hero'), 'enter', 1000);
-  requestAnimationFrame(() => { moveTabIndicator(); focusSelectedTile(); });
+  requestAnimationFrame(() => { moveTabIndicator(false); focusSelectedTile(); });
   setTimeout(() => document.body.classList.remove('booted'), 900);
 }
 
@@ -1021,7 +1033,7 @@ sounds.boot();
 try { S.games = await api.library.list(); } catch { S.games = []; }
 setScreen('home', { focus: false });
 renderRow();
-window.addEventListener('resize', moveTabIndicator);
+window.addEventListener('resize', () => moveTabIndicator(false));
 tickIdle();
 setInterval(tickIdle, 1000);
 setInterval(pollMedia, 3000);

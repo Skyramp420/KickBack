@@ -49,6 +49,7 @@
     <footer class="o-hints">
       <span class="hint"><span class="btn-glyph g-a">A</span>Vybrať</span>
       <span class="hint"><span class="btn-glyph g-b">B</span><span id="backHint">Späť do hry</span></span>
+      <span class="hint"><span class="btn-glyph g-n">LT</span><span class="btn-glyph g-n">RT</span>Hlasitosť</span>
       <span class="hint"><span class="btn-glyph g-n">View</span>+<span class="btn-glyph g-x">X</span>Klip kedykoľvek</span>
       <span class="hint" id="padBattery"></span>
     </footer>
@@ -65,6 +66,10 @@
   <span class="hint"><span class="btn-glyph g-n">View</span>+<span class="btn-glyph g-n">Menu</span>koniec</span>
 </div>
 
+<div class="vhud glass" id="vhud" aria-hidden="true">
+  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6.2h2.3L8 3.4v9.2L4.8 9.8H2.5z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M10.5 5.6a3.4 3.4 0 0 1 0 4.8M12.4 3.8a6 6 0 0 1 0 8.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+  <span class="vt"><u></u></span><b></b>
+</div>
 <div class="notes" id="notes" aria-live="polite"></div>
 <script type="module" src="overlay.js"></script>
 </body>

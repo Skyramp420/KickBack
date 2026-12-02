@@ -1,8 +1,11 @@
 import sounds from '../shared/sounds.js';
 import { createInput, moveFocus } from '../shared/input.js';
+import { focusRing, jelly, morphFrom, morphInto } from '../shared/motion.js';
 
 const api = window.kb || (await import('./mock.js')).default;
 const $ = (id) => document.getElementById(id);
+const ring = focusRing({ pad: 4 });
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let ctx = { game: null, micMuted: null, battery: null, media: null, spotify: {} };
 let mode = null;            // 'full' | 'pill' | 'toast' | null
@@ -197,36 +200,49 @@ async function cardAction(id) {
 }
 
 // ---------------------------------------------------------------- panels
-function openPanel(name) {
+let panelToken = 0;
+async function openPanel(name) {
+  const token = ++panelToken;
+  const switching = !!panel && !$('panel').hidden;
   panel = name;
   disarm();
   document.querySelectorAll('.card').forEach((c) => c.classList.toggle('open', c.dataset.panel === name));
   document.body.classList.add('panel-open');
   const p = $('panel');
   p.hidden = false;
-  p.style.animation = 'none';
-  void p.offsetWidth;
-  p.style.animation = '';
-  Promise.resolve(BUILD[name]()).then(() => {
-    if (panel !== name) return;
-    p.classList.remove('swap');
-    void p.offsetWidth;
-    p.classList.add('swap');
+  p.style.opacity = '0';
+  // give the panel a moment to fill in, so it grows to its real size in one motion
+  const built = Promise.resolve(BUILD[name]());
+  await Promise.race([built, wait(220)]);
+  if (token !== panelToken) return;
+  p.style.opacity = '';
+  if (switching) { p.classList.remove('swap'); void p.offsetWidth; p.classList.add('swap'); }
+  else morphFrom(p, card(name), { radius: '1.3rem' });
+  const focusFirst = () => {
+    if (token !== panelToken) return;
     const first = p.querySelector('.focusable');
     if (first && !p.contains(document.activeElement)) first.focus({ preventScroll: true });
-  });
-  p.classList.add('swap');
+  };
+  focusFirst();
+  built.then(focusFirst);
 }
 
 function closePanel() {
   const was = panel;
+  const token = ++panelToken;
   panel = null;
   disarm();
-  $('panel').hidden = true;
-  document.body.classList.remove('panel-open');
   document.querySelectorAll('.card').forEach((c) => c.classList.remove('open'));
+  const p = $('panel');
+  const finish = () => {
+    if (token !== panelToken) return;
+    p.hidden = true;
+    document.body.classList.remove('panel-open');
+    renderMini();
+  };
+  if (was && !p.hidden && mode === 'full') morphInto(p, card(was)).then(finish);
+  else finish();
   if (was && mode === 'full') { const c = card(was); if (c) c.focus({ preventScroll: true }); }
-  renderMini();
 }
 
 function head(title, sub) {
@@ -466,6 +482,22 @@ function buildPower() {
 
 const BUILD = { music: buildMusic, sound: buildSound, clips: buildClips, power: buildPower };
 
+// ---------------------------------------------------------------- quick volume (LT/RT with no slider at hand)
+let hudTimer = null, master = null, masterSend = null;
+async function quickVolume(d) {
+  if (!master) { try { master = await api.mixer.master(); } catch { return; } }
+  master.volume = Math.max(0, Math.min(1, Math.round((master.volume + d) * 20) / 20));
+  const hud = $('vhud');
+  hud.querySelector('u').style.width = Math.round(master.volume * 100) + '%';
+  hud.querySelector('b').textContent = Math.round(master.volume * 100) + ' %';
+  hud.classList.add('on');
+  sounds.move();
+  clearTimeout(masterSend);
+  masterSend = setTimeout(() => api.mixer.master({ volume: master.volume }).catch(() => {}), 60);
+  clearTimeout(hudTimer);
+  hudTimer = setTimeout(() => { hud.classList.remove('on'); master = null; }, 1600);
+}
+
 // ---------------------------------------------------------------- media
 function renderMini() {
   const m = ctx.media;
@@ -501,7 +533,10 @@ function showFull(data) {
   mode = 'full';
   armed = null;
   renderCards();
-  closePanel();
+  panelToken++;
+  panel = null;
+  $('panel').hidden = true;
+  document.body.classList.remove('panel-open');
   clock();
   renderContext();
   document.body.classList.remove('paused', 'pill');
@@ -553,7 +588,7 @@ function onAction(a) {
   }
   if (dirs.includes(a)) {
     if (!active || !active.classList.contains('focusable')) { card('resume').focus({ preventScroll: true }); return; }
-    if (inPanel && active.classList.contains('sl') && (a === 'left' || a === 'right')) { active.adjust(a === 'right' ? 0.05 : -0.05); return; }
+    if (inPanel && active.classList.contains('sl') && (a === 'left' || a === 'right')) { active.adjust(a === 'right' ? 0.05 : -0.05); jelly(active.querySelector('.sl-ic')); return; }
     if (!inPanel) {
       if (a === 'up' && panel) { const f = $('panel').querySelector('.focusable'); if (f) f.focus({ preventScroll: true }); return; }
       moveFocus(a, $('cards'));
@@ -563,7 +598,16 @@ function onAction(a) {
     if (!moved && a === 'down') card(panel).focus({ preventScroll: true });
     return;
   }
-  if (a === 'ok') { if (active && active.classList.contains('focusable')) active.click(); return; }
+  if (a === 'ok') { if (active && active.classList.contains('focusable')) { jelly(active); active.click(); } return; }
+  // LT / RT: volume of the focused slider, else Spotify (music panel) or the whole PC (elsewhere)
+  if (a === 'lt' || a === 'rt') {
+    const d = a === 'rt' ? 0.05 : -0.05;
+    const target = active && active.classList.contains('sl') ? active
+      : $('panel').querySelector(panel === 'music' ? '.sl[data-key="spotify"]' : '.sl[data-key="master"]');
+    if (target) target.adjust(d);
+    else quickVolume(d);
+    return;
+  }
   if (a === 'x') return mediaKey('playpause');
   if (a === 'lb') return mediaKey('prev');
   if (a === 'rb') return mediaKey('next');

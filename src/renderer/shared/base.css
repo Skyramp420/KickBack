@@ -101,3 +101,30 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after 
 .toast.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
 
 @keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
+
+/* ---------------------------------------------------------------- glass, take two: light catches the edges */
+.glass, .glass-lite {
+  background: linear-gradient(155deg, rgba(255,255,255,.12), rgba(255,255,255,.045) 45%, rgba(255,255,255,.07));
+  backdrop-filter: blur(40px) saturate(1.9) brightness(1.04);
+}
+.glass::before, .glass-lite::before {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none;
+  background: linear-gradient(140deg, rgba(255,255,255,.42), rgba(255,255,255,.08) 28%, rgba(255,255,255,0) 52%, rgba(255,255,255,.1) 80%, rgba(255,255,255,.3));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+
+/* ---------------------------------------------------------------- morphing focus ring (see shared/motion.js) */
+.fring { position: fixed; left: 0; top: 0; z-index: 45; pointer-events: none; opacity: 0; transition: opacity .25s var(--ease); will-change: transform, width, height; }
+.fring.on { opacity: 1; }
+.fring i {
+  position: absolute; inset: 0; border-radius: inherit; display: block;
+  box-shadow: 0 0 0 .19rem rgba(255,255,255,.96), 0 0 1.4rem .1rem rgba(255,255,255,.28), inset 0 0 1.2rem rgba(255,255,255,.1);
+  animation: fring-glow 2.6s ease-in-out infinite;
+}
+@keyframes fring-glow { 50% { box-shadow: 0 0 0 .19rem rgba(255,255,255,1), 0 0 2rem .25rem rgba(255,255,255,.4), inset 0 0 1.4rem rgba(255,255,255,.14); } }
+body.idle .fring, body.launching .fring, body.booting .fring, body.booted .fring { opacity: 0 !important; }
+
+/* soft morph-in for text that changes */
+@keyframes blurin { from { opacity: 0; filter: blur(.5rem); transform: translateY(.5rem) scale(.98); } }

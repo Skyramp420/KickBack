@@ -60,27 +60,32 @@ export function createInput(onAction, onAny, { gamepad = true } = {}) {
   return { start, stop };
 }
 
-// Move focus to the nearest .focusable in a direction inside `scope`.
+// Move focus to the best .focusable in a direction inside `scope`, the way consoles do it:
+// prefer elements that overlap us on the other axis (a full-width slider right below a button
+// counts as "below" even though its center is far away), then the nearest edge, then centers.
 export function moveFocus(dir, scope = document) {
   const cur = document.activeElement && document.activeElement.classList.contains('focusable') ? document.activeElement : null;
-  const all = [...scope.querySelectorAll('.focusable')].filter((el) => el.offsetParent !== null && !el.disabled && !el.closest('[inert]'));
+  const all = [...scope.querySelectorAll('.focusable')].filter((el) => el.offsetParent !== null && !el.disabled && !el.closest('[inert]') && !el.closest('[hidden]'));
   if (!all.length) return null;
   if (!cur || !all.includes(cur)) { all[0].focus({ preventScroll: true }); return all[0]; }
   const r = cur.getBoundingClientRect();
   const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  const vertical = dir === 'up' || dir === 'down';
   let best = null, bestScore = Infinity;
   for (const el of all) {
     if (el === cur) continue;
     const b = el.getBoundingClientRect();
-    const x = b.left + b.width / 2, y = b.top + b.height / 2;
-    const dx = x - cx, dy = y - cy;
-    let main, cross;
-    if (dir === 'right') { if (b.left < r.right - 4 && dx <= 4) continue; main = dx; cross = dy; }
-    else if (dir === 'left') { if (b.right > r.left + 4 && dx >= -4) continue; main = -dx; cross = dy; }
-    else if (dir === 'down') { if (b.top < r.bottom - 4 && dy <= 4) continue; main = dy; cross = dx; }
-    else { if (b.bottom > r.top + 4 && dy >= -4) continue; main = -dy; cross = dx; }
-    if (main <= 0) continue;
-    const score = main + Math.abs(cross) * 2.2;
+    const bx = b.left + b.width / 2, by = b.top + b.height / 2;
+    let edge;
+    if (dir === 'down') { if (!(by > cy + 4 && b.top > r.top + 4)) continue; edge = b.top - r.bottom; }
+    else if (dir === 'up') { if (!(by < cy - 4 && b.bottom < r.bottom - 4)) continue; edge = r.top - b.bottom; }
+    else if (dir === 'right') { if (!(bx > cx + 4 && b.left > r.left + 4)) continue; edge = b.left - r.right; }
+    else { if (!(bx < cx - 4 && b.right < r.right - 4)) continue; edge = r.left - b.right; }
+    const gap = vertical
+      ? Math.max(0, b.left - r.right, r.left - b.right)
+      : Math.max(0, b.top - r.bottom, r.top - b.bottom);
+    const centerOff = vertical ? Math.abs(bx - cx) : Math.abs(by - cy);
+    const score = Math.max(0, edge) + gap * 3 + centerOff * 0.15;
     if (score < bestScore) { bestScore = score; best = el; }
   }
   if (best) best.focus({ preventScroll: true });

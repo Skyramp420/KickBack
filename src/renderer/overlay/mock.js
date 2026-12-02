@@ -29,7 +29,7 @@ export default {
   stats: { read: async () => ({ cpu: 38 + Math.round(Math.random() * 8), ramUsed: 17.4, ramTotal: 32, gpu: { name: 'RTX 5080', util: 92 + Math.round(Math.random() * 6), temp: 71, vramUsed: 11200, vramTotal: 16303 } }) },
   mic: { toggle: async () => (muted = !muted) },
   media: { info: async () => ({ running: true, playing: true, artist: 'Daft Punk', title: 'Instant Crush' }), key: async () => true },
-  mixer: { list: async () => ({ master: { volume: 0.62, muted: false }, apps }), setApp: async () => 1, master: async () => ({}) },
+  mixer: { list: async () => ({ master: { volume: 0.62, muted: false }, apps }), setApp: async () => 1, master: async () => ({ volume: 0.62, muted: false }) },
   spotify: { playlists: async () => ['Chill večer', 'Gaming mix', 'Liked Songs', 'Drive', 'Lo-fi', 'Throwbacks', 'Synthwave', 'Focus'].map((n, i) => ({ id: String(i), uri: 'x', name: n, image: cover(i * 47) })), play: async () => true },
   clips: { status: async () => ({ installed: true, running: true, actions: { clip: true, record: true, short: true, mark: false }, hotkeys: { clip: 'Alt+F10', record: 'Alt+F9', short: 'Alt+F8', mark: '' } }), fire: async () => true },
   screenshot: async () => true,
