@@ -55,7 +55,7 @@ jobs:
           $mode = 'none'
           $isTag = "${{ github.ref }}".StartsWith('refs/tags/v')
           if ($isTag -and "v$v" -ne "${{ github.ref_name }}") { throw "Tag ${{ github.ref_name }} nesedí s verziou v package.json ($v)." }
-          if ($isTag -or ("${{ github.event_name }}" -eq 'push' -and "${{ github.ref }}" -eq 'refs/heads/main')) {
+          if ($isTag -or ("${{ github.event_name }}" -in @('push','workflow_dispatch') -and "${{ github.ref }}" -eq 'refs/heads/main')) {
             $json = gh release view "v$v" --repo "${{ github.repository }}" --json assets 2>$null
             if ($LASTEXITCODE -ne 0) { $mode = 'create'; Write-Host "Verzia $v ešte nie je vydaná, vydávam." }
             else {
