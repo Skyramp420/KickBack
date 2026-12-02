@@ -1,28 +1,35 @@
 # KickBack — od WheresTheApp
 
-Gauč režim pre Windows PC. Konzolový launcher hier ovládaný gamepadom, prepínanie na projektor jedným tlačidlom a overlay namiesto Xbox Game Baru.
+Gauč režim pre Windows PC: konzolový launcher hier ovládaný gamepadom a ovládacie centrum namiesto Xbox Game Baru.
 
-## Čo vie (v0.3)
+## Čo vie (v0.4)
 
-- **Knižnica hier:** Steam (aj s odohraným časom a dátumom poslednej hry), Epic a Xbox / Game Pass. Filtre (Všetko, Obľúbené, Nedávno hrané, podľa obchodu) a zoradenie (naposledy hrané, A–Z, najviac hrané).
-- **Artworky:** Steam hry majú obrázky hneď (lokálna cache Steamu alebo Steam CDN). Pre Epic a Xbox hry vlož v Nastaveniach bezplatný kľúč zo [SteamGridDB](https://www.steamgriddb.com/profile/preferences/api).
-- **Režim projektora:** jedným tlačidlom (Y, `Ctrl+Alt+P` alebo ikona v lište) prepne obraz na uložené rozloženie projektora a zvuk na zvolené zariadenie. Pri návrate vráti monitory, **pozície ikon na ploche** aj zvuk presne tak, ako boli.
-- **Animácie:** živé pozadie s artworkom hry, dýchajúca žiara na vybranej hre, animácia spustenia hry, šetrič obrazovky s hodinami. Všetko sa zastaví, keď okno nie je vidieť, takže počas hrania nežerie GPU.
-- **Overlay** (predvolene *podržať* tlačidlo Xbox, alebo View + Menu, prípadne `Ctrl+Alt+O`): čas, ako dlho hráš, GPU/VRAM/CPU/RAM s teplotou, stlmenie mikrofónu, prepnutie projektor/stôl, návrat do KickBacku a ukončenie hry (s potvrdením). Ovládač v ňom ide cez natívny helper, takže funguje aj vtedy, keď Windows nepustí overlayu fokus.
-- **Spotify v overlayi:** aktuálna skladba, play/pauza, ďalšia/predošlá (aj skratky X, LB, RB).
-- **Skrývanie hier:** v knižnici tlačidlo View (alebo H) skryje hru, napríklad nástroje ako Godot. V Nastaveniach ich vrátiš.
-- Steam hry: keď hru zavrieš, KickBack sa sám vráti.
-- **Automatické aktualizácie** z GitHub Releases.
+- **Konzolový launcher:** intro pri štarte, živé pozadie s artworkom hry, dýchajúca žiara na vybranej hre, animácia spustenia hry, šetrič obrazovky s hodinami a notifikácie v rohu. Animácie sa zastavia, keď okno nie je vidieť, takže počas hrania nežerú GPU.
+- **Knižnica:** Steam (s herným časom), Epic a Xbox / Game Pass. **LB/RB** prepínajú kategórie, **X** otvorí vyhľadávanie s klávesnicou na obrazovke, **≡** mení zoradenie a **Y** otvorí možnosti hry (obľúbená, priečinok hry, skryť).
+- **Koniec hry sa rozpozná sám:** KickBack sleduje procesy z priečinka hry (Steam, Epic aj Xbox). Keď hru zavrieš, vráti sa a ukáže, koľko si hral. Pri Epic a Xbox hrách sa herný čas aj počíta.
+- **Ovládacie centrum** namiesto Game Baru (predvolene *podržať* tlačidlo Xbox, alebo View + Menu, prípadne `Ctrl+Alt+O`). Ovládač v ňom ide cez natívny helper, takže funguje aj nad hrou. Obsahuje:
+  - **Hudba:** Spotify skladba, play/pauza/ďalšia, hlasitosť Spotify a výber playlistov (po prepojení účtu).
+  - **Zvuk:** hlasitosť celého PC a každej appky zvlášť (hra, Spotify, Discord…).
+  - **Mikrofón**, **Snímka obrazovky** (do Obrázky › KickBack), **Myš ovládačom**, **Ukončiť hru**.
+  - **Klipy:** most do LookAtThis (uložiť klip, krátky klip, nahrávanie, značka).
+  - **Napájanie:** uspať, reštartovať, vypnúť PC.
+- **Klip kedykoľvek:** View + X uloží klip v LookAtThis, ako tlačidlo Create na PS5.
+- **Vibrácie ovládača** pri spustení hry, otvorení ovládacieho centra a uložení klipu.
+- Automatické **aktualizácie** z GitHub Releases.
 
-## Prvé spustenie
+## Spotify playlisty
 
-1. Zapoj projektor (ideálne natrvalo, napr. monitory cez DisplayPort a projektor do HDMI).
-2. Vo Windows si nastav obraz tak, ako ho chceš na projektore: *Nastavenia → Systém → Obrazovka*, projektor ako jediný displej („Zobraziť iba na 2“), 3840×2160, 60 Hz.
-3. V KickBacku choď do **Nastavenia → Uložiť aktuálne rozloženie ako projektor**.
-4. Vráť Windows do bežného stolového rozloženia. Odteraz to za teba robí KickBack.
-5. Voliteľne nastav **Zvuk v režime projektora** (napr. HDMI výstup projektora alebo slúchadlá).
+Ovládanie prehrávania a hlasitosti funguje bez prihlásenia. Na výber playlistov treba Spotify Web API. Od februára 2026 to vyžaduje Spotify Premium a vlastnú „Development Mode“ appku:
 
-Tip: sprav si zástupcu `KickBack.exe --projector`, ktorý rovno zapne režim projektora.
+1. Na [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard) vytvor appku.
+2. Ako Redirect URI zadaj `http://127.0.0.1:43821/callback` a zaškrtni **Web API**.
+3. Client ID vlož do KickBack › Nastavenia › Spotify a stlač **Prepojiť Spotify**.
+
+Prihlásenie ide cez PKCE, takže v appke nie je uložené žiadne heslo ani tajný kľúč.
+
+## LookAtThis
+
+KickBack si prečíta skratky z nastavení LookAtThis (`%APPDATA%\LookAtThis\settings.json`) a pošle ich. LookAtThis netreba nijako upravovať, stačí, aby bežal.
 
 ## Ovládanie
 
@@ -31,11 +38,13 @@ Tip: sprav si zástupcu `KickBack.exe --projector`, ktorý rovno zapne režim pr
 | D-pad / ľavá páčka | šípky | pohyb |
 | A | Enter | vybrať / hrať |
 | B | Esc | späť |
-| Y | Y | projektor ↔ stôl (v knižnici: obľúbená) |
-| X | X | zoradenie v knižnici |
-| LB / RB | Q / E | prepínanie sekcií |
-| podržať Xbox (nastaviteľné) alebo View + Menu | Ctrl+Alt+O | overlay |
-| View | H | skryť hru v knižnici |
+| LT / RT | PageUp / PageDown | sekcie (Hry, Knižnica, Nastavenia) |
+| LB / RB | Q / E | kategórie v knižnici, inde sekcie |
+| X | X alebo `/` | hľadať v knižnici · na domove hudba ⏯ |
+| Y | Y | možnosti hry |
+| ≡ (Menu) | M | zoradenie v knižnici |
+| podržať Xbox alebo View + Menu | Ctrl+Alt+O | ovládacie centrum |
+| View + X | | uložiť klip (LookAtThis) |
 | | Ctrl+Alt+K | otvoriť KickBack |
 
 ## Vývoj
@@ -65,15 +74,17 @@ Nainštalovaný KickBack kontroluje aktualizácie pri štarte a potom každé 4 
 ## Ako je to postavené
 
 - `main.js`: Electron, okná (launcher na celú obrazovku a priehľadný overlay), IPC, tray, skratky.
-- `native/KickBackHelper.cs`: malý natívny proces (C# 5 / .NET Framework). Robí prepínanie displejov cez Windows CCD API (vrátane opravy ID grafickej karty, ktoré sa mení po reštarte), ukladá a obnovuje ikony na ploche, prepína zvukové zariadenia a mikrofón a číta XInput vrátane tlačidla Xbox. S appkou sa rozpráva cez JSON riadky na stdin/stdout.
+- `native/KickBackHelper.cs`: malý natívny proces (C# 5 / .NET Framework). Robí mixér appiek (Core Audio), mikrofón, XInput vrátane tlačidla Xbox, myš ovládačom, vibrácie, sledovanie procesov hry, Spotify cez okno appky a posielanie skratiek. S appkou sa rozpráva cez JSON riadky na stdin/stdout.
+- `src/main/spotify.js`: Spotify Web API (PKCE), `src/main/lookatthis.js`: most do LookAtThis.
 - `src/main/library/`: Steam (VDF parser), Epic (manifesty), Xbox (Appx + MicrosoftGame.config), SteamGridDB.
 - `src/renderer/`: UI bez frameworku, iba HTML/CSS/JS moduly. Téma Čistá (Inter, oranžový akcent, sklo, spring pohyb).
 
 ## Známe obmedzenia
 
 - Overlay sa nezobrazí nad hrou v **exkluzívnom** fullscreene. Väčšina moderných hier beží v borderless/„optimalizovanom“ fullscreene, tam funguje. Ak nie, prepni hru na *Borderless*.
+- **Myš ovládačom:** ľavá páčka hýbe kurzorom, A je klik, B pravé tlačidlo, pravá páčka scroll, RT zrýchľuje. Ukončíš ju cez View + Menu.
 - **Steam overlay a Game Bar** reagujú na krátke stlačenie tlačidla Xbox. KickBack preto predvolene čaká na *podržanie* (Nastavenia → Overlay otvára). Ak chceš úplný pokoj: v Steame *Nastavenia → Ovládač → „Tlačidlo Guide zameria Steam“* vypni, Game Bar vypni v *Nastavenia Windows → Hry → Game Bar*, alebo v KickBacku nastav „Iba View + Menu“.
 - Spotify: názov skladby sa číta z okna Spotify. Počas pauzy ho Spotify neukazuje, preto KickBack zobrazí poslednú známu skladbu.
-- Návrat po zavretí hry funguje automaticky iba pri Steam hrách. Pri ostatných použi overlay → KickBack.
-- Ikony na ploche sa vrátia iba vtedy, keď nemáš zapnuté „Automaticky usporiadať ikony“.
-- Discord ešte nie je napojený (plán: hlasový kanál cez lokálne RPC, správy cez Jarvis bota).
+- Hry, ktoré sa spúšťajú cez iný launcher (EA app, Ubisoft Connect), nemusia byť rozpoznané ako ukončené. Vtedy použi ovládacie centrum → KickBack.
+- Uspanie PC: ak máš zapnutú hibernáciu, Windows môže namiesto spánku hibernovať.
+- Discord ešte nie je napojený.

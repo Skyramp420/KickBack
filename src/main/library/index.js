@@ -25,7 +25,9 @@ class Library {
         return {
           ...g,
           favorite: favs.has(g.id),
-          lastPlayed: Math.max(g.lastPlayed || 0, p ? p.last : 0)
+          lastPlayed: Math.max(g.lastPlayed || 0, p ? p.last : 0),
+          // Steam counts its own playtime; for Epic/Xbox KickBack counts while the game runs.
+          minutes: g.source === 'steam' ? g.minutes : Math.max(g.minutes || 0, (p && p.minutes) || 0)
         };
       });
   }
@@ -80,8 +82,16 @@ class Library {
 
   recordPlay(id) {
     const plays = { ...(this.store.get('plays') || {}) };
-    const p = plays[id] || { last: 0, count: 0 };
-    plays[id] = { last: Date.now(), count: p.count + 1 };
+    const p = plays[id] || { last: 0, count: 0, minutes: 0 };
+    plays[id] = { ...p, last: Date.now(), count: (p.count || 0) + 1 };
+    this.store.set('plays', plays);
+  }
+
+  addPlaytime(id, minutes) {
+    if (!minutes) return;
+    const plays = { ...(this.store.get('plays') || {}) };
+    const p = plays[id] || { last: Date.now(), count: 1, minutes: 0 };
+    plays[id] = { ...p, minutes: (p.minutes || 0) + minutes, last: Date.now() };
     this.store.set('plays', plays);
   }
 }

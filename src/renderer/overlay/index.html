@@ -3,85 +3,69 @@
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' kbimg: https: data:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'">
-<title>KickBack overlay</title>
+<title>KickBack ovládacie centrum</title>
 <link rel="stylesheet" href="../shared/base.css">
 <link rel="stylesheet" href="overlay.css">
 </head>
-<body>
+<body class="paused">
 <div class="scrim"></div>
 
-<header class="status">
-  <div class="now">
-    <span class="o-clock" id="oClock">--:--</span>
-    <div class="o-game">
-      <b id="oGame">KickBack</b>
-      <span id="oSession"></span>
+<!-- full mode -->
+<div id="full">
+  <header class="status">
+    <div class="now">
+      <span class="o-clock" id="oClock">--:--</span>
+      <div class="o-game">
+        <b id="oGame">KickBack</b>
+        <span id="oSession"></span>
+      </div>
     </div>
-  </div>
-  <div class="stats" id="stats">
-    <div class="stat glass" id="stGpu"><small>GPU</small><b>–</b><i><u></u></i><em></em></div>
-    <div class="stat glass" id="stVram"><small>VRAM</small><b>–</b><i><u></u></i><em></em></div>
-    <div class="stat glass" id="stCpu"><small>CPU</small><b>–</b><i><u></u></i><em></em></div>
-    <div class="stat glass" id="stRam"><small>RAM</small><b>–</b><i><u></u></i><em></em></div>
-  </div>
-</header>
+    <div class="stats" id="stats">
+      <div class="stat glass" id="stGpu"><small>GPU</small><b>–</b><i><u></u></i><em></em></div>
+      <div class="stat glass" id="stVram"><small>VRAM</small><b>–</b><i><u></u></i><em></em></div>
+      <div class="stat glass" id="stCpu"><small>CPU</small><b>–</b><i><u></u></i><em></em></div>
+      <div class="stat glass" id="stRam"><small>RAM</small><b>–</b><i><u></u></i><em></em></div>
+    </div>
+  </header>
 
-<section class="media glass" id="media" hidden>
-  <div class="m-art" aria-hidden="true">
-    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 12.2V3.4l7-1.4v8.6"/><circle cx="4.3" cy="12.2" r="1.8"/><circle cx="11.3" cy="10.6" r="1.8"/></svg>
-    <span class="eq"><i></i><i></i><i></i></span>
-  </div>
-  <div class="m-text">
-    <small>Spotify · <span id="mState">Hrá</span></small>
-    <b id="mTitle">–</b>
-    <span id="mArtist"></span>
-  </div>
-  <div class="m-btns">
-    <button class="mbtn focusable" data-key="prev" aria-label="Predošlá skladba">
-      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 3v10M13 3.5v9L6 8z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
-    </button>
-    <button class="mbtn big focusable" data-key="playpause" id="mPlay" aria-label="Prehrať alebo pozastaviť">
-      <svg class="i-pause" viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="3" width="2.6" height="10" rx=".8" fill="currentColor"/><rect x="9.4" y="3" width="2.6" height="10" rx=".8" fill="currentColor"/></svg>
-      <svg class="i-play" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 2.8v10.4l8.8-5.2z" fill="currentColor"/></svg>
-    </button>
-    <button class="mbtn focusable" data-key="next" aria-label="Ďalšia skladba">
-      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12 3v10M3 3.5v9L10 8z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
-    </button>
-  </div>
-</section>
+  <!-- mini now playing (when no panel is open) -->
+  <section class="mini glass" id="mini" hidden>
+    <div class="m-art" aria-hidden="true">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 12.2V3.4l7-1.4v8.6"/><circle cx="4.3" cy="12.2" r="1.8"/><circle cx="11.3" cy="10.6" r="1.8"/></svg>
+      <span class="eq"><i></i><i></i><i></i></span>
+    </div>
+    <div class="m-text"><small>Spotify · <span class="mState">Hrá</span></small><b class="mTitle">–</b><span class="mArtist"></span></div>
+  </section>
 
-<section class="center glass" id="center">
-  <div class="actions" id="actions">
-    <button class="act focusable" data-act="resume">
-      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9.5-5.5z" fill="currentColor"/></svg>
-      <b>Späť do hry</b><span>B</span>
-    </button>
-    <button class="act focusable" data-act="home">
-      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 7.2L8 2.5l5.5 4.7V13a.8.8 0 0 1-.8.8H10V9.8H6v4H3.3a.8.8 0 0 1-.8-.8z"/></svg>
-      <b>KickBack</b><span>Domov</span>
-    </button>
-    <button class="act focusable" data-act="mic" id="actMic">
-      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><rect x="5.5" y="1.8" width="5" height="8" rx="2.5"/><path d="M3 7.8a5 5 0 0 0 10 0M8 12.8v1.7"/><path class="slash" d="M2.5 2.5l11 11"/></svg>
-      <b id="micLabel">Mikrofón</b><span id="micState">Zapnutý</span>
-    </button>
-    <button class="act focusable" data-act="mode" id="actMode">
-      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="1.8" y="4.5" width="12.4" height="7" rx="2"/><circle cx="10.5" cy="8" r="1.7"/><path d="M4 8h2.5"/></svg>
-      <b id="modeLabel">Vrátiť stôl</b><span id="modeSub">Režim projektora</span>
-    </button>
-    <button class="act focusable danger" data-act="quit" id="actQuit">
-      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
-      <b id="quitLabel">Ukončiť hru</b><span id="quitSub">Bez uloženia</span>
-    </button>
-  </div>
-  <footer class="o-hints">
-    <span class="hint"><span class="btn-glyph g-a">A</span>Vybrať</span>
-    <span class="hint"><span class="btn-glyph g-b">B</span>Späť do hry</span>
-    <span class="hint"><span class="btn-glyph g-x">X</span><span class="btn-glyph g-n">LB</span><span class="btn-glyph g-n">RB</span>Hudba</span>
-    <span class="hint" id="padBattery"></span>
-  </footer>
-</section>
+  <!-- panels -->
+  <section class="panel glass" id="panel" hidden>
+    <div class="p-head"><b id="pTitle"></b><span id="pSub"></span></div>
+    <div class="p-body" id="pBody"></div>
+  </section>
 
-<div class="toast" id="toast" role="status"></div>
+  <!-- control bar -->
+  <section class="bar glass" id="bar">
+    <div class="cards" id="cards"></div>
+    <footer class="o-hints">
+      <span class="hint"><span class="btn-glyph g-a">A</span>Vybrať</span>
+      <span class="hint"><span class="btn-glyph g-b">B</span><span id="backHint">Späť do hry</span></span>
+      <span class="hint"><span class="btn-glyph g-n">View</span>+<span class="btn-glyph g-x">X</span>Klip kedykoľvek</span>
+      <span class="hint" id="padBattery"></span>
+    </footer>
+  </section>
+</div>
+
+<!-- pill mode (mouse) -->
+<div class="pill glass" id="pill">
+  <span class="pill-ic"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.2l8.2 6.1-3.6.6 2.2 4.4-1.6.8-2.2-4.4L4 12.4z"/></svg></span>
+  <b>Myš ovládačom</b>
+  <span class="hint"><span class="btn-glyph g-a">A</span>klik</span>
+  <span class="hint"><span class="btn-glyph g-b">B</span>pravé</span>
+  <span class="hint"><span class="btn-glyph g-n">RT</span>rýchlejšie</span>
+  <span class="hint"><span class="btn-glyph g-n">View</span>+<span class="btn-glyph g-n">Menu</span>koniec</span>
+</div>
+
+<div class="notes" id="notes" aria-live="polite"></div>
 <script type="module" src="overlay.js"></script>
 </body>
 </html>

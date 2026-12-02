@@ -69,8 +69,7 @@ const games = raw.map(([name, source, ago, minutes, fav], i) => ({
   art: i === 0 ? { tile: art(1, 512, 512), hero: art(3, 1920, 620), logo: logo('THE FINALS') } : i % 5 === 4 ? {} : { tile: art(i + 1, 512, 512), hero: art(i + 3, 1920, 620) }
 }));
 
-let mode = { active: 'desk', hasProjectorProfile: true, projectorDisplays: [{ name: 'EPSON EF-62', width: 3840, height: 2160, hz: 60 }], busy: false, helper: true };
-let settings = { steamGridDbKey: '', overlayButton: 'guideHold', hiddenCount: 2, idleSeconds: 45, sounds: true, reduceMotion: false, audio: { projectorOutput: 'b' }, version: '0.1.0' };
+let settings = { steamGridDbKey: '', overlayButton: 'guideHold', hiddenCount: 2, idleSeconds: 45, sounds: true, reduceMotion: false, vibration: true, version: '0.4.0' };
 const noop = () => () => {};
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -81,36 +80,18 @@ export default {
     favorite: async (id) => { const g = games.find((x) => x.id === id); g.favorite = !g.favorite; return g.favorite; },
     hide: async () => true,
     unhideAll: async () => true,
+    openFolder: async () => true,
     resetArtwork: async () => games,
     onUpdate: noop
   },
   game: { launch: async () => true, quit: async () => true },
-  mode: {
-    state: async () => mode,
-    toggle: async () => { await wait(900); mode = { ...mode, active: mode.active === 'desk' ? 'projector' : 'desk' }; return mode; },
-    enter: async () => mode,
-    exit: async () => mode,
-    saveProjector: async () => mode.projectorDisplays,
-    onChange: noop
-  },
-  displays: {
-    list: async () => [
-      { name: 'LG ULTRAGEAR', width: 2560, height: 1440, hz: 165, primary: true },
-      { name: 'DELL P2422H', width: 1920, height: 1080, hz: 60, primary: false }
-    ]
-  },
-  audio: {
-    list: async () => [
-      { id: 'a', name: 'Arctis Nova 7', isDefault: true },
-      { id: 'b', name: 'EPSON EF-62 (HDMI)', isDefault: false },
-      { id: 'c', name: 'Reproduktory', isDefault: false }
-    ],
-    setProjectorOutput: async () => true
-  },
+  media: { info: async () => ({ running: true, playing: true, artist: 'Daft Punk', title: 'Instant Crush' }), key: async () => true },
+  spotify: { status: async () => ({ clientId: '', loggedIn: false, redirect: 'http://127.0.0.1:43821/callback' }), setClientId: async (id) => ({ clientId: id, loggedIn: false }), login: async () => ({ loggedIn: true, user: 'aurax' }), logout: async () => ({ loggedIn: false }) },
+  overlay: { open: async () => {} },
+  onNotify: noop,
   mic: { toggle: async () => true },
   settings: { get: async () => settings, set: async (k, v) => { settings[k] = v; return v; } },
-  launcher: { show: async () => {}, hide: async () => {}, launchDone: async () => {}, onShown: noop, onGuide: noop, onToast: noop },
-  overlay: { hide: async () => {}, context: async () => ({}), onShow: noop, onHide: noop },
+  launcher: { show: async () => {}, hide: async () => {}, onShown: noop, onGuide: noop },
   stats: { read: async () => ({}) },
   update: { get: async () => ({ state: 'ready', version: '0.3.0', current: '0.2.0' }), check: async () => ({ state: 'checking' }), install: async () => true, onStatus: noop },
   quit: async () => {}

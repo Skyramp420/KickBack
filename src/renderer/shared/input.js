@@ -1,11 +1,11 @@
 // Gamepad + keyboard → actions. One handler gets: up/down/left/right, ok, back, x, y, lb, rb, menu, view.
 // Also spatial navigation between .focusable elements, so every screen works with a D-pad.
 
-const PAD = { 0: 'ok', 1: 'back', 2: 'x', 3: 'y', 4: 'lb', 5: 'rb', 8: 'view', 9: 'menu', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
+const PAD = { 0: 'ok', 1: 'back', 2: 'x', 3: 'y', 4: 'lb', 5: 'rb', 6: 'lt', 7: 'rt', 8: 'view', 9: 'menu', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
 const KEYS = {
   ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
   Enter: 'ok', ' ': 'ok', Escape: 'back', Backspace: 'back',
-  x: 'x', X: 'x', y: 'y', Y: 'y', q: 'lb', Q: 'lb', e: 'rb', E: 'rb', Tab: 'rb', m: 'menu', M: 'menu', h: 'view', H: 'view'
+  x: 'x', X: 'x', y: 'y', Y: 'y', q: 'lb', Q: 'lb', e: 'rb', E: 'rb', Tab: 'rb', m: 'menu', M: 'menu', h: 'view', H: 'view', PageUp: 'lt', PageDown: 'rt'
 };
 const REPEAT_FIRST = 380, REPEAT_NEXT = 110;
 

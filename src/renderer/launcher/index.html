@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="../shared/base.css">
 <link rel="stylesheet" href="launcher.css">
 </head>
-<body>
+<body class="booting">
 
 <!-- Living background -->
 <div id="bg" aria-hidden="true">
@@ -33,8 +33,7 @@
       <button class="tab" data-screen="settings">Nastavenia</button>
     </nav>
     <div class="top-right">
-      <span class="hint dim"><span class="btn-glyph g-n">LB</span><span class="btn-glyph g-n">RB</span></span>
-      <span class="mode-chip" id="modeChip"><i></i><span>Stôl</span></span>
+      <span class="hint dim"><span class="btn-glyph g-n">LT</span><span class="btn-glyph g-n">RT</span></span>
       <span class="clock" id="clock">--:--</span>
     </div>
   </header>
@@ -65,36 +64,63 @@
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9.5-5.5z" fill="currentColor"/></svg>
           Hrať
         </button>
-        <button class="round focusable" id="favBtn" aria-label="Pridať medzi obľúbené">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.6l-3.8 2 .7-4.3-3.1-3 4.3-.6z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+        <button class="round focusable" id="moreBtn" aria-label="Možnosti hry">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3" fill="currentColor"/><circle cx="8" cy="8" r="1.3" fill="currentColor"/><circle cx="12.5" cy="8" r="1.3" fill="currentColor"/></svg>
         </button>
       </div>
     </div>
 
-    <aside class="mode-card glass" id="modeCard">
-      <div class="mc-head">
-        <span class="dot" id="mcDot"></span>
-        <span class="mc-title" id="mcTitle">Režim projektora je vypnutý</span>
-        <button class="chip focusable" id="mcBtn">Zapnúť · Y</button>
+    <!-- Now playing (Spotify) -->
+    <aside class="np glass" id="np" hidden>
+      <div class="np-art" aria-hidden="true">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 12.2V3.4l7-1.4v8.6"/><circle cx="4.3" cy="12.2" r="1.8"/><circle cx="11.3" cy="10.6" r="1.8"/></svg>
+        <span class="eq"><i></i><i></i><i></i></span>
       </div>
-      <div class="mc-grid" id="mcGrid"></div>
+      <div class="np-text">
+        <small>Spotify · <span id="npState">Hrá</span></small>
+        <b id="npTitle"></b>
+        <span id="npArtist"></span>
+      </div>
+      <span class="hint"><span class="btn-glyph g-x">X</span></span>
     </aside>
   </section>
 
   <!-- LIBRARY -->
   <section class="screen" id="library" data-screen="library" hidden>
     <div class="lib-head">
-      <div class="chips" id="filters"></div>
+      <div class="chips-wrap">
+        <span class="btn-glyph g-n">LB</span>
+        <div class="chips" id="filters"></div>
+        <span class="btn-glyph g-n">RB</span>
+      </div>
       <div class="lib-tools">
         <span class="count" id="libCount"></span>
-        <button class="chip focusable" id="sortBtn"><span class="btn-glyph g-x">X</span><span id="sortLabel">Naposledy hrané</span></button>
+        <button class="chip focusable" id="searchBtn"><span class="btn-glyph g-x">X</span><span id="searchLabel">Hľadať</span></button>
+        <button class="chip focusable" id="sortBtn"><span class="btn-glyph g-n">≡</span><span id="sortLabel">Naposledy hrané</span></button>
       </div>
     </div>
     <div class="grid-viewport" id="gridViewport">
       <div class="grid" id="grid"></div>
       <div class="empty" id="libEmpty" hidden>
-        <b>Tu zatiaľ nič nie je</b>
-        <span>Skús iný filter, alebo v Nastaveniach znova načítaj knižnicu.</span>
+        <b id="emptyTitle">Tu zatiaľ nič nie je</b>
+        <span id="emptyText">Skús iný filter, alebo v Nastaveniach znova načítaj knižnicu.</span>
+      </div>
+    </div>
+
+    <!-- On-screen keyboard -->
+    <div class="osk glass" id="osk" hidden>
+      <div class="osk-field">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
+        <input id="searchInput" type="text" placeholder="Názov hry" spellcheck="false" autocomplete="off" aria-label="Hľadať hru">
+        <span class="osk-count" id="oskCount"></span>
+      </div>
+      <div class="osk-keys" id="oskKeys"></div>
+      <div class="osk-hints">
+        <span class="hint"><span class="btn-glyph g-a">A</span>Písať</span>
+        <span class="hint"><span class="btn-glyph g-x">X</span>Zmazať</span>
+        <span class="hint"><span class="btn-glyph g-y">Y</span>Medzera</span>
+        <span class="hint"><span class="btn-glyph g-n">≡</span>Hotovo</span>
+        <span class="hint"><span class="btn-glyph g-b">B</span>Zrušiť</span>
       </div>
     </div>
   </section>
@@ -103,15 +129,6 @@
   <section class="screen" id="settings" data-screen="settings" hidden>
     <div class="set-scroll" id="setScroll">
       <div class="set-col">
-        <h2>Projektor</h2>
-        <div class="card glass">
-          <p class="explain">Vo Windows si raz nastav obraz tak, ako ho chceš na projektore (projektor ako jediný alebo hlavný displej, 4K, 60 Hz). Potom stlač „Uložiť“. KickBack si to zapamätá a odvtedy prepína jedným tlačidlom. Tvoje monitory, ikony na ploche aj zvuk vráti presne tak, ako boli.</p>
-          <div class="displays" id="curDisplays"></div>
-          <button class="set-row focusable" id="saveProj"><span>Uložiť aktuálne rozloženie ako projektor</span><em id="saveProjState"></em></button>
-          <button class="set-row focusable" id="toggleProj"><span id="toggleProjLabel">Zapnúť režim projektora</span><em>Ctrl+Alt+P</em></button>
-          <button class="set-row focusable" id="audioOut"><span>Zvuk v režime projektora</span><em id="audioOutLabel">Nemeniť</em></button>
-        </div>
-
         <h2>Knižnica</h2>
         <div class="card glass">
           <label class="set-row field">
@@ -120,26 +137,37 @@
           </label>
           <button class="set-row focusable" id="rescan"><span>Znova načítať knižnicu</span><em id="rescanState"></em></button>
           <button class="set-row focusable" id="reart"><span>Stiahnuť artworky znova</span><em></em></button>
-          <button class="set-row focusable" id="unhide"><span>Skryté hry <small>v knižnici skryješ hru tlačidlom View</small></span><em id="unhideLabel"></em></button>
+          <button class="set-row focusable" id="unhide"><span>Skryté hry <small>hru skryješ v jej možnostiach (Y)</small></span><em id="unhideLabel"></em></button>
+        </div>
+
+        <h2>Spotify</h2>
+        <div class="card glass">
+          <p class="explain">Prehrávanie, pauzu, preskakovanie a hlasitosť zvládne KickBack aj bez prihlásenia. Na <b>výber playlistov</b> treba prepojiť Spotify účet (vyžaduje Premium): na <b>developer.spotify.com</b> si vytvor appku, ako Redirect URI zadaj <code id="spRedirect">http://127.0.0.1:43821/callback</code>, zaškrtni Web API a sem vlož jej Client ID.</p>
+          <label class="set-row field">
+            <span>Client ID</span>
+            <input class="focusable" id="spClient" type="text" placeholder="32 znakov" spellcheck="false">
+          </label>
+          <button class="set-row focusable" id="spLogin"><span id="spLoginLabel">Prepojiť Spotify</span><em id="spState"></em></button>
         </div>
       </div>
       <div class="set-col">
         <h2>Správanie</h2>
         <div class="card glass">
           <button class="set-row focusable" id="sounds"><span>Zvuky rozhrania</span><i class="switch" id="soundsSw"></i></button>
+          <button class="set-row focusable" id="vibration"><span>Vibrácie ovládača</span><i class="switch" id="vibrationSw"></i></button>
           <button class="set-row focusable" id="motion"><span>Menej animácií</span><i class="switch" id="motionSw"></i></button>
           <button class="set-row focusable" id="idle"><span>Šetrič obrazovky po</span><em id="idleLabel"></em></button>
-          <button class="set-row focusable" id="ovBtn"><span>Overlay otvára <small id="ovHelp"></small></span><em id="ovLabel"></em></button>
+          <button class="set-row focusable" id="ovBtn"><span>Ovládacie centrum otvára <small id="ovHelp"></small></span><em id="ovLabel"></em></button>
         </div>
 
         <h2>Ovládanie</h2>
         <div class="card glass keys">
-          <div><span id="ovGlyph"></span> alebo <span class="btn-glyph g-n">View</span>+<span class="btn-glyph g-n">Menu</span><span>Overlay počas hry</span></div>
-          <div><span class="btn-glyph g-n">View</span><span>Skryť hru v knižnici</span></div>
-          <div><span class="btn-glyph g-y">Y</span><span>Režim projektora / stôl</span></div>
-          <div><span class="btn-glyph g-n">LB</span><span class="btn-glyph g-n">RB</span><span>Prepínanie sekcií</span></div>
+          <div><span id="ovGlyph"></span> alebo <span class="btn-glyph g-n">View</span>+<span class="btn-glyph g-n">Menu</span><span>Ovládacie centrum</span></div>
+          <div><span class="btn-glyph g-n">LT</span><span class="btn-glyph g-n">RT</span><span>Sekcie</span></div>
+          <div><span class="btn-glyph g-n">LB</span><span class="btn-glyph g-n">RB</span><span>Kategórie v knižnici</span></div>
+          <div><span class="btn-glyph g-y">Y</span><span>Možnosti hry</span></div>
+          <div><span class="btn-glyph g-x">X</span><span>Hľadať / hudba ⏯</span></div>
           <div><kbd>Ctrl+Alt+K</kbd><span>Otvoriť KickBack</span></div>
-          <div><kbd>Ctrl+Alt+O</kbd><span>Overlay z klávesnice</span></div>
         </div>
 
         <div class="card glass">
@@ -151,6 +179,17 @@
   </section>
 
   <footer class="hints glass-lite" id="hints"></footer>
+</div>
+
+<!-- Quick menu (game options) -->
+<div class="qm-scrim" id="qmScrim" hidden>
+  <div class="qm glass" id="qm" role="dialog" aria-label="Možnosti hry">
+    <div class="qm-head">
+      <div class="qm-tile" id="qmTile"></div>
+      <div><small id="qmSource"></small><b id="qmName"></b></div>
+    </div>
+    <div class="qm-list" id="qmList"></div>
+  </div>
 </div>
 
 <!-- Launch animation stage -->
@@ -168,13 +207,23 @@
   </div>
 </div>
 
+<!-- Boot intro -->
+<div id="boot" aria-hidden="true">
+  <div class="boot-logo">
+    <div class="boot-glow"></div>
+    <div class="boot-tile"><svg viewBox="0 0 16 16"><path d="M5 3.2v9.6l8-4.8z" fill="#1d1d1f"/></svg></div>
+  </div>
+  <div class="boot-name">KickBack</div>
+  <div class="boot-greet" id="bootGreet"></div>
+</div>
+
 <!-- Idle -->
 <div id="idleScreen" aria-hidden="true">
   <div class="idle-clock" id="idleClock"></div>
   <div class="idle-line" id="idleLine"></div>
 </div>
 
-<div class="toast" id="toast" role="status"></div>
+<div class="notes" id="notes" aria-live="polite"></div>
 
 <script type="module" src="app.js"></script>
 </body>

@@ -3,9 +3,9 @@ const fs = require('fs');
 const path = require('path');
 
 const DEFAULTS = {
-  profiles: { projector: null, desk: null },   // display snapshots from the helper
-  session: null,                               // what we saved when entering projector mode
-  audio: { projectorOutput: null },
+  session: null,                               // only cleared on start (old projector mode)
+  vibration: true,
+  spotify: {},                                 // clientId + tokens for the Web API (playlists)
   steamGridDbKey: '',
   idleSeconds: 45,
   sounds: true,

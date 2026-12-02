@@ -704,6 +704,269 @@ namespace KickBack
         }
     }
 
+
+    // ------------------------------------------------------------------ Per-app volume (Core Audio sessions)
+    [ComImport, Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioSessionManager2
+    {
+        [PreserveSig] int GetAudioSessionControl(IntPtr a, int b, out IntPtr c);
+        [PreserveSig] int GetSimpleAudioVolume(IntPtr a, int b, out IntPtr c);
+        [PreserveSig] int GetSessionEnumerator(out IAudioSessionEnumerator e);
+    }
+
+    [ComImport, Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioSessionEnumerator
+    {
+        [PreserveSig] int GetCount(out int count);
+        [PreserveSig] int GetSession(int index, [MarshalAs(UnmanagedType.IUnknown)] out object session);
+    }
+
+    [ComImport, Guid("bfb7ff88-7239-4fc9-8fa2-07c950be9c6d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioSessionControl2
+    {
+        [PreserveSig] int GetState(out int state);
+        [PreserveSig] int GetDisplayName(out IntPtr name);
+        [PreserveSig] int SetDisplayName();
+        [PreserveSig] int GetIconPath(out IntPtr path);
+        [PreserveSig] int SetIconPath();
+        [PreserveSig] int GetGroupingParam(out Guid g);
+        [PreserveSig] int SetGroupingParam();
+        [PreserveSig] int RegisterAudioSessionNotification(IntPtr n);
+        [PreserveSig] int UnregisterAudioSessionNotification(IntPtr n);
+        [PreserveSig] int GetSessionIdentifier(out IntPtr id);
+        [PreserveSig] int GetSessionInstanceIdentifier(out IntPtr id);
+        [PreserveSig] int GetProcessId(out uint pid);
+        [PreserveSig] int IsSystemSoundsSession();
+    }
+
+    [ComImport, Guid("87CE5498-68D6-44E5-9215-6DA47EF883D8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface ISimpleAudioVolume
+    {
+        [PreserveSig] int SetMasterVolume(float level, ref Guid ctx);
+        [PreserveSig] int GetMasterVolume(out float level);
+        [PreserveSig] int SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, ref Guid ctx);
+        [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
+    }
+
+    public static class Mixer
+    {
+        static readonly Guid CLSID_Enumerator = new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E");
+        static Guid IID_SessionManager2 = new Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F");
+        static Guid IID_EndpointVolume = new Guid("5CDF2C82-841E-4546-9722-0CF74078229A");
+
+        static IMMDevice DefaultOutput()
+        {
+            var en = (IMMDeviceEnumerator)Activator.CreateInstance(Type.GetTypeFromCLSID(CLSID_Enumerator));
+            IMMDevice dev;
+            if (en.GetDefaultAudioEndpoint(0, 0, out dev) != 0) throw new Exception("Nenašiel sa zvukový výstup");
+            return dev;
+        }
+
+        static string ProcName(uint pid)
+        {
+            if (pid == 0) return "System";
+            try { return System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; }
+            catch (Exception) { return ""; }
+        }
+
+        // Every active audio session on the default output, as (process name -> volume objects).
+        static List<KeyValuePair<string, ISimpleAudioVolume>> Sessions()
+        {
+            var list = new List<KeyValuePair<string, ISimpleAudioVolume>>();
+            object o;
+            DefaultOutput().Activate(ref IID_SessionManager2, 23, IntPtr.Zero, out o);
+            var mgr = (IAudioSessionManager2)o;
+            IAudioSessionEnumerator en;
+            if (mgr.GetSessionEnumerator(out en) != 0) return list;
+            int count;
+            en.GetCount(out count);
+            for (int i = 0; i < count; i++)
+            {
+                object sess;
+                if (en.GetSession(i, out sess) != 0 || sess == null) continue;
+                var c2 = sess as IAudioSessionControl2;
+                var vol = sess as ISimpleAudioVolume;
+                if (c2 == null || vol == null) continue;
+                int state;
+                c2.GetState(out state);
+                if (state == 2) continue; // expired
+                uint pid;
+                c2.GetProcessId(out pid);
+                bool system = c2.IsSystemSoundsSession() == 0;
+                string name = system ? "System" : ProcName(pid);
+                if (name.Length == 0) continue;
+                list.Add(new KeyValuePair<string, ISimpleAudioVolume>(name, vol));
+            }
+            return list;
+        }
+
+        public static object List()
+        {
+            var seen = new Dictionary<string, Dictionary<string, object>>(StringComparer.OrdinalIgnoreCase);
+            var result = new List<object>();
+            foreach (var kv in Sessions())
+            {
+                if (seen.ContainsKey(kv.Key)) continue;
+                float level; bool muted;
+                kv.Value.GetMasterVolume(out level);
+                kv.Value.GetMute(out muted);
+                var d = new Dictionary<string, object>();
+                d["name"] = kv.Key;
+                d["volume"] = Math.Round(level, 3);
+                d["muted"] = muted;
+                seen[kv.Key] = d;
+                result.Add(d);
+            }
+            return result;
+        }
+
+        public static object SetApp(string name, object volume, object mute)
+        {
+            Guid ctx = Guid.Empty;
+            int n = 0;
+            foreach (var kv in Sessions())
+            {
+                if (!string.Equals(kv.Key, name, StringComparison.OrdinalIgnoreCase)) continue;
+                if (volume != null) kv.Value.SetMasterVolume((float)Math.Max(0, Math.Min(1, Convert.ToDouble(volume))), ref ctx);
+                if (mute != null) kv.Value.SetMute(Convert.ToBoolean(mute), ref ctx);
+                n++;
+            }
+            if (n == 0) throw new Exception(name + " práve neprehráva zvuk");
+            return n;
+        }
+
+        static IAudioEndpointVolume Master()
+        {
+            object o;
+            DefaultOutput().Activate(ref IID_EndpointVolume, 23, IntPtr.Zero, out o);
+            return (IAudioEndpointVolume)o;
+        }
+
+        public static object GetMaster()
+        {
+            var m = Master();
+            float level; bool muted;
+            m.GetMasterVolumeLevelScalar(out level);
+            m.GetMute(out muted);
+            var d = new Dictionary<string, object>();
+            d["volume"] = Math.Round(level, 3);
+            d["muted"] = muted;
+            return d;
+        }
+
+        public static object SetMaster(object volume, object mute)
+        {
+            var m = Master();
+            Guid ctx = Guid.Empty;
+            if (volume != null) m.SetMasterVolumeLevelScalar((float)Math.Max(0, Math.Min(1, Convert.ToDouble(volume))), ref ctx);
+            if (mute != null) m.SetMute(Convert.ToBoolean(mute), ref ctx);
+            return GetMaster();
+        }
+    }
+
+    // ------------------------------------------------------------------ Processes (is the game still running?)
+    public static class Procs
+    {
+        [DllImport("kernel32.dll")]
+        static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+        [DllImport("kernel32.dll")]
+        static extern bool CloseHandle(IntPtr h);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+        static extern bool QueryFullProcessImageName(IntPtr h, int flags, StringBuilder sb, ref int size);
+
+        static string ImagePath(int pid)
+        {
+            IntPtr h = OpenProcess(0x1000, false, (uint)pid); // PROCESS_QUERY_LIMITED_INFORMATION
+            if (h == IntPtr.Zero) return null;
+            try
+            {
+                var sb = new StringBuilder(1024);
+                int size = sb.Capacity;
+                return QueryFullProcessImageName(h, 0, sb, ref size) ? sb.ToString() : null;
+            }
+            finally { CloseHandle(h); }
+        }
+
+        // Processes whose executable lives inside one of the given folders.
+        public static object Under(List<object> dirs)
+        {
+            var roots = new List<string>();
+            foreach (var d in dirs)
+            {
+                string s = (d as string ?? "").TrimEnd('\\', '/');
+                if (s.Length > 3) roots.Add(s.ToLowerInvariant() + "\\");
+            }
+            var result = new List<object>();
+            if (roots.Count == 0) return result;
+            foreach (var p in System.Diagnostics.Process.GetProcesses())
+            {
+                string path = ImagePath(p.Id);
+                if (path == null) continue;
+                string low = path.ToLowerInvariant();
+                foreach (var r in roots)
+                {
+                    if (!low.StartsWith(r)) continue;
+                    var e = new Dictionary<string, object>();
+                    e["pid"] = p.Id;
+                    e["name"] = p.ProcessName;
+                    result.Add(e);
+                    break;
+                }
+            }
+            return result;
+        }
+    }
+
+    // ------------------------------------------------------------------ Keyboard (bridge to apps with global hotkeys, e.g. LookAtThis)
+    public static class Keys
+    {
+        [DllImport("user32.dll")]
+        static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+        [DllImport("user32.dll")]
+        static extern uint MapVirtualKey(uint code, uint type);
+
+        static void Key(byte vk, bool up)
+        {
+            byte scan = (byte)MapVirtualKey(vk, 0);
+            uint flags = up ? 2u : 0u;
+            if (vk >= 0x21 && vk <= 0x2E) flags |= 1; // navigation keys are "extended"
+            keybd_event(vk, scan, flags, UIntPtr.Zero);
+        }
+
+        // mask: 1 = Ctrl, 2 = Alt, 4 = Shift, 8 = Win (same as LookAtThis' fxkeys)
+        public static object Send(int mask, int vk)
+        {
+            var mods = new List<byte>();
+            if ((mask & 1) != 0) mods.Add(0x11);
+            if ((mask & 2) != 0) mods.Add(0x12);
+            if ((mask & 4) != 0) mods.Add(0x10);
+            if ((mask & 8) != 0) mods.Add(0x5B);
+            foreach (var m in mods) Key(m, false);
+            Thread.Sleep(25);
+            Key((byte)vk, false);
+            Thread.Sleep(60); // long enough for apps that poll the key state (8-16 ms)
+            Key((byte)vk, true);
+            Thread.Sleep(15);
+            for (int i = mods.Count - 1; i >= 0; i--) Key(mods[i], true);
+            return true;
+        }
+    }
+
+    // ------------------------------------------------------------------ Power
+    public static class Power
+    {
+        [DllImport("powrprof.dll")]
+        static extern bool SetSuspendState(bool hibernate, bool force, bool disableWake);
+
+        public static object Sleep()
+        {
+            var t = new Thread(delegate () { Thread.Sleep(600); SetSuspendState(false, false, false); });
+            t.IsBackground = true;
+            t.Start();
+            return true;
+        }
+    }
+
     // ------------------------------------------------------------------ Controller (XInput, incl. Guide button)
     public static class Pad
     {
@@ -724,6 +987,18 @@ namespace KickBack
 
         [DllImport("xinput1_4.dll")]
         static extern int XInputGetBatteryInformation(uint index, byte devType, out XINPUT_BATTERY info);
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct XINPUT_VIBRATION { public ushort left; public ushort right; }
+
+        [DllImport("xinput1_4.dll")]
+        static extern int XInputSetState(uint index, ref XINPUT_VIBRATION v);
+
+        [DllImport("user32.dll")]
+        static extern void mouse_event(uint flags, int dx, int dy, int data, UIntPtr extra);
+
+        // Mouse mode: left stick moves the cursor, right stick scrolls, A = left, B = right click.
+        public static volatile bool MouseMode = false;
 
         const ushort GUIDE = 0x0400, BACK = 0x0020, START = 0x0010;
         const int HOLD_MS = 550, REPEAT_FIRST = 380, REPEAT_NEXT = 110, DEAD = 16000;
@@ -797,6 +1072,11 @@ namespace KickBack
 
                     if ((b & BACK) != 0 && (b & START) != 0 && !((was & BACK) != 0 && (was & START) != 0))
                         Emit(emit, "combo", i, null);
+                    // View + X: save a clip (like the Create button on a PlayStation controller)
+                    if ((b & BACK) != 0 && (b & 0x4000) != 0 && (was & 0x4000) == 0 && !Streaming)
+                        Emit(emit, "clip", i, null);
+
+                    if (MouseMode) MouseStep(s, was);
 
                     if (Streaming)
                     {
@@ -830,6 +1110,54 @@ namespace KickBack
                 }
                 Thread.Sleep(16);
             }
+        }
+
+        static double fracX = 0, fracY = 0;
+        static int scrollAcc = 0;
+
+        static double Axis(short v)
+        {
+            double a = v / 32767.0;
+            double dead = 0.18;
+            if (Math.Abs(a) < dead) return 0;
+            double t = (Math.Abs(a) - dead) / (1 - dead);
+            return Math.Sign(a) * t * t; // ease-in: precise when slow, fast when pushed
+        }
+
+        static void MouseStep(XINPUT_STATE s, ushort was)
+        {
+            double speed = 26 + (s.rt / 255.0) * 30;      // RT = turbo
+            fracX += Axis(s.lx) * speed;
+            fracY += -Axis(s.ly) * speed;
+            int dx = (int)fracX, dy = (int)fracY;
+            fracX -= dx; fracY -= dy;
+            if (dx != 0 || dy != 0) mouse_event(0x0001, dx, dy, 0, UIntPtr.Zero);
+
+            scrollAcc += (int)(Axis(s.ry) * 40);
+            if (Math.Abs(scrollAcc) >= 120) { mouse_event(0x0800, 0, 0, scrollAcc, UIntPtr.Zero); scrollAcc = 0; }
+
+            ushort b = s.buttons;
+            if ((b & 0x1000) != 0 && (was & 0x1000) == 0) mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+            if ((b & 0x1000) == 0 && (was & 0x1000) != 0) mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+            if ((b & 0x2000) != 0 && (was & 0x2000) == 0) mouse_event(0x0008, 0, 0, 0, UIntPtr.Zero);
+            if ((b & 0x2000) == 0 && (was & 0x2000) != 0) mouse_event(0x0010, 0, 0, 0, UIntPtr.Zero);
+        }
+
+        public static object Rumble(int ms, double strength)
+        {
+            ushort v = (ushort)(Math.Max(0, Math.Min(1, strength)) * 65535);
+            var on = new XINPUT_VIBRATION();
+            on.left = v; on.right = (ushort)(v * 0.6);
+            var off = new XINPUT_VIBRATION();
+            for (uint i = 0; i < 4; i++) XInputSetState(i, ref on);
+            var t = new Thread(delegate ()
+            {
+                Thread.Sleep(Math.Max(20, Math.Min(ms, 2000)));
+                for (uint i = 0; i < 4; i++) XInputSetState(i, ref off);
+            });
+            t.IsBackground = true;
+            t.Start();
+            return true;
         }
 
         public static object Battery()
@@ -1039,6 +1367,14 @@ namespace KickBack
                 case "pad.stream": Pad.Streaming = Convert.ToBoolean(Arg(args, "on")); return Pad.Streaming;
                 case "media.info": return Media.Info();
                 case "media.key": return Media.Key((string)Arg(args, "key"));
+                case "mixer.list": return Mixer.List();
+                case "mixer.setApp": return Mixer.SetApp((string)Arg(args, "name"), args.ContainsKey("volume") ? args["volume"] : null, args.ContainsKey("muted") ? args["muted"] : null);
+                case "mixer.master": return args != null && (args.ContainsKey("volume") || args.ContainsKey("muted")) ? Mixer.SetMaster(args.ContainsKey("volume") ? args["volume"] : null, args.ContainsKey("muted") ? args["muted"] : null) : Mixer.GetMaster();
+                case "proc.under": return Procs.Under((List<object>)Arg(args, "dirs"));
+                case "pad.mouse": Pad.MouseMode = Convert.ToBoolean(Arg(args, "on")); return Pad.MouseMode;
+                case "pad.rumble": return Pad.Rumble(args.ContainsKey("ms") ? Convert.ToInt32(args["ms"]) : 120, args.ContainsKey("strength") ? Convert.ToDouble(args["strength"]) : 0.5);
+                case "power.sleep": return Power.Sleep();
+                case "key.send": return Keys.Send(Convert.ToInt32(Arg(args, "mask")), Convert.ToInt32(Arg(args, "vk")));
                 default: throw new Exception("Neznámy príkaz " + cmd);
             }
         }

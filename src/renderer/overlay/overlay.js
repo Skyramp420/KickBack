@@ -4,12 +4,65 @@ import { createInput, moveFocus } from '../shared/input.js';
 const api = window.kb || (await import('./mock.js')).default;
 const $ = (id) => document.getElementById(id);
 
-let ctx = { game: null, micMuted: null, battery: null, mode: null };
-let statsTimer = null;
-let armedQuit = false;
-let visible = false;
-let lastTrack = null;   // Spotify hides the track name while paused, so keep the last one
+let ctx = { game: null, micMuted: null, battery: null, media: null, spotify: {} };
+let mode = null;            // 'full' | 'pill' | 'toast' | null
+let panel = null;           // 'music' | 'sound' | 'clips' | 'power' | null
+let armed = null;           // id of a card/action waiting for a second A press
+let lastTrack = null;
+let timers = [];
+let playlists = null;
 
+// ---------------------------------------------------------------- icons
+const I = {
+  play: '<path d="M4 2.5v11l9.5-5.5z" fill="currentColor"/>',
+  home: '<path d="M2.5 7.2L8 2.5l5.5 4.7V13a.8.8 0 0 1-.8.8H10V9.8H6v4H3.3a.8.8 0 0 1-.8-.8z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>',
+  music: '<path d="M6 12.2V3.4l7-1.4v8.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="4.3" cy="12.2" r="1.8" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="11.3" cy="10.6" r="1.8" fill="none" stroke="currentColor" stroke-width="1.5"/>',
+  sound: '<path d="M2.5 6.2h2.3L8 3.4v9.2L4.8 9.8H2.5z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M10.5 5.6a3.4 3.4 0 0 1 0 4.8M12.4 3.8a6 6 0 0 1 0 8.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>',
+  mic: '<rect x="5.5" y="1.8" width="5" height="8" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M3 7.8a5 5 0 0 0 10 0M8 12.8v1.7" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>',
+  micOff: '<rect x="5.5" y="1.8" width="5" height="8" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M3 7.8a5 5 0 0 0 10 0M8 12.8v1.7M2.5 2.5l11 11" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>',
+  clip: '<rect x="1.8" y="3.5" width="12.4" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6.6 6.2v3.6L9.8 8z" fill="currentColor"/>',
+  rec: '<circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="8" r="2.6" fill="currentColor"/>',
+  bolt: '<path d="M9 1.8L3.8 9h3.6L6.8 14.2 12.2 7H8.6z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>',
+  flag: '<path d="M3.5 14V2.5M3.5 3h8l-1.8 3 1.8 3h-8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>',
+  camera: '<rect x="1.8" y="4.4" width="12.4" height="8.6" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="8.7" r="2.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5.6 4.4l.9-1.6h3l.9 1.6" fill="none" stroke="currentColor" stroke-width="1.4"/>',
+  mouse: '<path d="M4 2.2l8.2 6.1-3.6.6 2.2 4.4-1.6.8-2.2-4.4L4 12.4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>',
+  close: '<path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+  power: '<path d="M8 2v5.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M4.6 4.2a5.2 5.2 0 1 0 6.8 0" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>',
+  moon: '<path d="M13 9.6A5.5 5.5 0 0 1 6.4 3a5.5 5.5 0 1 0 6.6 6.6z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>',
+  restart: '<path d="M13.2 8a5.2 5.2 0 1 1-1.6-3.8M13.2 2.5v3.2H10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
+  exit: '<path d="M6.5 2.5H3.3a.8.8 0 0 0-.8.8v9.4c0 .4.4.8.8.8h3.2M10 5l3 3-3 3M13 8H6.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>',
+  info: '<circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 7.2v3.6M8 5v.1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+  warn: '<path d="M8 2.2l6.2 11H1.8z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 6.5v3.2M8 11.4v.1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+  pad: '<path d="M4.5 4.5h7a3 3 0 0 1 3 3v1.5a2 2 0 0 1-3.6 1.2L10 9H6l-.9 1.2A2 2 0 0 1 1.5 9V7.5a3 3 0 0 1 3-3z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>',
+  battery: '<rect x="1.8" y="5" width="10.5" height="6" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M14 7v2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><rect x="3.4" y="6.6" width="2.4" height="2.8" rx=".5" fill="currentColor"/>',
+  update: '<path d="M8 2.5v7.5M4.8 7l3.2 3.2L11.2 7M3 13h10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
+  prev: '<path d="M4 3v10M13 3.5v9L6 8z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>',
+  next: '<path d="M12 3v10M3 3.5v9L10 8z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>',
+  pause: '<rect x="4" y="3" width="2.6" height="10" rx=".8" fill="currentColor"/><rect x="9.4" y="3" width="2.6" height="10" rx=".8" fill="currentColor"/>'
+};
+const svg = (n, cls = '') => `<svg class="${cls}" viewBox="0 0 16 16" aria-hidden="true">${I[n] || I.info}</svg>`;
+const NOTE_CLASS = { game: 'mint', update: 'accent', battery: 'warn', warn: 'warn', music: 'mint', clip: 'accent', camera: 'accent' };
+
+// ---------------------------------------------------------------- notifications
+function notify(text, icon = 'info') {
+  const wrap = $('notes');
+  const n = document.createElement('div');
+  n.className = 'note';
+  n.innerHTML = `<span class="ni ${NOTE_CLASS[icon] || ''}">${svg(icon)}</span><span></span>`;
+  n.lastChild.textContent = text;
+  wrap.prepend(n);
+  while (wrap.children.length > 3) wrap.lastChild.remove();
+  sounds.notify();
+  setTimeout(() => {
+    n.classList.add('out');
+    setTimeout(() => {
+      n.remove();
+      if (mode === 'toast' && !wrap.children.length) { mode = null; document.body.classList.add('paused'); api.overlay.hide(); }
+    }, 360);
+  }, 3800);
+}
+
+// ---------------------------------------------------------------- top status
 function clock() {
   const n = new Date();
   $('oClock').textContent = String(n.getHours()).padStart(2, '0') + ':' + String(n.getMinutes()).padStart(2, '0');
@@ -18,18 +71,10 @@ function clock() {
 function session() {
   const g = ctx.game;
   $('oGame').textContent = g && g.name ? g.name : 'KickBack';
-  if (!g || !g.startedAt) { $('oSession').textContent = 'Žiadna hra zo KickBacku'; return; }
-  const min = Math.max(1, Math.round((Date.now() - g.startedAt) / 60000));
+  const since = g && (g.seenAt || g.startedAt);
+  if (!since) { $('oSession').textContent = 'Ovládacie centrum'; return; }
+  const min = Math.max(1, Math.round((Date.now() - since) / 60000));
   $('oSession').textContent = min < 60 ? `Hráš ${min} min` : `Hráš ${Math.floor(min / 60)} h ${min % 60} min`;
-}
-
-let toastTimer;
-function toast(msg) {
-  const t = $('toast');
-  t.textContent = msg;
-  t.classList.add('show');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
 }
 
 function setStat(id, value, pct, extra, level) {
@@ -47,14 +92,10 @@ async function refreshStats() {
   try { s = await api.stats.read(); } catch { return; }
   const gpu = s.gpu;
   if (gpu) {
-    const tl = gpu.temp >= 83 ? 2 : gpu.temp >= 74 ? 1 : 0;
-    setStat('stGpu', gpu.util + ' %', gpu.util, gpu.temp + ' °C', tl);
+    setStat('stGpu', gpu.util + ' %', gpu.util, gpu.temp + ' °C', gpu.temp >= 83 ? 2 : gpu.temp >= 74 ? 1 : 0);
     const vp = (100 * gpu.vramUsed) / gpu.vramTotal;
     setStat('stVram', (gpu.vramUsed / 1024).toFixed(1) + ' GB', vp, 'z ' + Math.round(gpu.vramTotal / 1024), vp > 90 ? 2 : vp > 75 ? 1 : 0);
-  } else {
-    setStat('stGpu', null);
-    setStat('stVram', null);
-  }
+  } else { setStat('stGpu', null); setStat('stVram', null); }
   if (s.cpu != null) setStat('stCpu', s.cpu + ' %', s.cpu, '', s.cpu > 90 ? 2 : s.cpu > 75 ? 1 : 0);
   if (s.ramTotal) {
     const rp = (100 * s.ramUsed) / s.ramTotal;
@@ -62,83 +103,422 @@ async function refreshStats() {
   }
 }
 
-function renderContext() {
-  session();
-  const mic = $('actMic');
-  mic.classList.toggle('muted', ctx.micMuted === true);
-  $('micState').textContent = ctx.micMuted == null ? 'Nedostupný' : ctx.micMuted ? 'Stlmený' : 'Zapnutý';
-  const m = ctx.mode || {};
-  const projector = m.active === 'projector';
-  $('modeLabel').textContent = projector ? 'Vrátiť stôl' : 'Projektor';
-  $('modeSub').textContent = projector ? 'Monitory sa vrátia' : m.hasProjectorProfile ? 'Prepnúť obraz' : 'Najprv nastav v KickBacku';
-  const quitOk = !!(ctx.game && ctx.game.fg);
-  $('actQuit').disabled = !quitOk;
-  $('actQuit').style.opacity = quitOk ? '' : '.45';
-  const b = ctx.battery;
-  $('padBattery').textContent = !b ? '' : b.wired ? 'Ovládač na kábli' : `Batéria ovládača: ${['takmer prázdna', 'nízka', 'stredná', 'plná'][b.level] || '?'}`;
+// ---------------------------------------------------------------- control bar
+const CARDS = [
+  ['resume', 'play', 'Hra', 'Pokračovať'],
+  ['home', 'home', 'KickBack', 'Domov'],
+  ['music', 'music', 'Hudba', 'Spotify', true],
+  ['sound', 'sound', 'Zvuk', 'Hlasitosť', true],
+  ['mic', 'mic', 'Mikrofón', 'Zapnutý'],
+  ['clips', 'clip', 'Klipy', 'LookAtThis', true],
+  ['shot', 'camera', 'Snímka', 'Obrazovky'],
+  ['mouse', 'mouse', 'Myš', 'Ovládačom'],
+  ['quit', 'close', 'Ukončiť', 'Hru'],
+  ['power', 'power', 'Napájanie', 'Vypnúť, uspať', true]
+];
+
+function renderCards() {
+  const wrap = $('cards');
+  wrap.innerHTML = '';
+  CARDS.forEach(([id, icon, label, sub, isPanel], i) => {
+    const b = document.createElement('button');
+    b.className = 'card focusable';
+    b.dataset.id = id;
+    if (isPanel) b.dataset.panel = id;
+    b.style.setProperty('--i', i);
+    b.innerHTML = `${svg(icon)}<b></b><small></small>`;
+    b.querySelector('b').textContent = label;
+    b.querySelector('small').textContent = sub;
+    b.addEventListener('click', () => cardAction(id));
+    b.addEventListener('focus', () => { sounds.move(); if (armed && armed !== id) disarm(); });
+    wrap.appendChild(b);
+  });
 }
 
-function renderMedia(m) {
-  const card = $('media');
-  if (!m || !m.running) { card.hidden = true; return; }
-  card.hidden = false;
-  if (m.title) lastTrack = { title: m.title, artist: m.artist || '' };
-  const t = lastTrack || { title: 'Spotify', artist: 'Nič nehrá' };
-  const text = card.querySelector('.m-text');
-  if ($('mTitle').textContent !== t.title) {
-    text.classList.remove('swap');
-    void text.offsetWidth;
-    text.classList.add('swap');
+function card(id) { return $('cards').querySelector(`.card[data-id="${id}"]`); }
+
+function renderContext() {
+  session();
+  const mic = card('mic');
+  mic.classList.toggle('on', ctx.micMuted === true);
+  mic.querySelector('svg').innerHTML = I[ctx.micMuted ? 'micOff' : 'mic'];
+  mic.querySelector('small').textContent = ctx.micMuted == null ? 'Nedostupný' : ctx.micMuted ? 'Stlmený' : 'Zapnutý';
+  const quitOk = !!(ctx.game && ctx.game.fg);
+  card('quit').classList.toggle('dim', !quitOk);
+  const b = ctx.battery;
+  $('padBattery').textContent = !b ? '' : b.wired ? 'Ovládač na kábli' : `Batéria ovládača: ${['takmer prázdna', 'nízka', 'stredná', 'plná'][b.level] || '?'}`;
+  renderMini();
+}
+
+function disarm() {
+  if (!armed) return;
+  const c = card(armed);
+  if (c) { c.classList.remove('armed'); c.querySelector('small').textContent = 'Hru'; }
+  document.querySelectorAll('.act.armed').forEach((a) => { a.classList.remove('armed'); a.querySelector('span').textContent = a.dataset.sub; });
+  armed = null;
+}
+
+async function cardAction(id) {
+  if (CARDS.find((c) => c[0] === id)[4]) { if (panel === id) closePanel(); else openPanel(id); sounds.select(); return; }
+  if (id !== 'quit') disarm();
+  switch (id) {
+    case 'resume': return close();
+    case 'home': sounds.select(); hideLocal(); return api.launcher.show();
+    case 'mic':
+      try {
+        ctx.micMuted = await api.mic.toggle();
+        sounds.toggle();
+        renderContext();
+        notify(ctx.micMuted ? 'Mikrofón je stlmený' : 'Mikrofón je zapnutý', 'info');
+      } catch (e) { sounds.error(); notify(e.message, 'warn'); }
+      return;
+    case 'shot':
+      sounds.select();
+      try { await api.screenshot(); } catch (e) { notify(e.message, 'warn'); }
+      return;
+    case 'mouse':
+      sounds.select();
+      try { await api.mouse.set(true); } catch (e) { notify(e.message, 'warn'); }
+      return;
+    case 'quit': {
+      const c = card('quit');
+      if (c.classList.contains('dim')) { sounds.error(); notify('Neviem, ktorá hra beží', 'warn'); return; }
+      if (armed !== 'quit') {
+        disarm();
+        armed = 'quit';
+        sounds.error();
+        c.classList.add('armed');
+        c.querySelector('small').textContent = 'Znova A';
+        return;
+      }
+      try { await api.game.quit(); sounds.select(); hideLocal(); } catch (e) { sounds.error(); notify(e.message, 'warn'); disarm(); }
+    }
   }
-  $('mTitle').textContent = t.title;
-  $('mArtist').textContent = t.artist;
-  $('mState').textContent = m.playing ? 'Hrá' : 'Pozastavené';
-  card.classList.toggle('paused', !m.playing);
+}
+
+// ---------------------------------------------------------------- panels
+function openPanel(name) {
+  panel = name;
+  disarm();
+  document.querySelectorAll('.card').forEach((c) => c.classList.toggle('open', c.dataset.panel === name));
+  document.body.classList.add('panel-open');
+  const p = $('panel');
+  p.hidden = false;
+  p.style.animation = 'none';
+  void p.offsetWidth;
+  p.style.animation = '';
+  Promise.resolve(BUILD[name]()).then(() => {
+    if (panel !== name) return;
+    p.classList.remove('swap');
+    void p.offsetWidth;
+    p.classList.add('swap');
+    const first = p.querySelector('.focusable');
+    if (first && !p.contains(document.activeElement)) first.focus({ preventScroll: true });
+  });
+  p.classList.add('swap');
+}
+
+function closePanel() {
+  const was = panel;
+  panel = null;
+  disarm();
+  $('panel').hidden = true;
+  document.body.classList.remove('panel-open');
+  document.querySelectorAll('.card').forEach((c) => c.classList.remove('open'));
+  if (was && mode === 'full') { const c = card(was); if (c) c.focus({ preventScroll: true }); }
+  renderMini();
+}
+
+function head(title, sub) {
+  $('pTitle').textContent = title;
+  $('pSub').textContent = sub || '';
+  const body = $('pBody');
+  body.innerHTML = '';
+  return body;
+}
+
+// sliders ------------------------------------------------------
+const PRETTY = { spotify: 'Spotify', discord: 'Discord', chrome: 'Chrome', msedge: 'Edge', firefox: 'Firefox', steam: 'Steam', steamwebhelper: 'Steam', system: 'Systémové zvuky', obs64: 'OBS', lookatthis: 'LookAtThis', vlc: 'VLC' };
+const pretty = (n) => PRETTY[n.toLowerCase()] || n.charAt(0).toUpperCase() + n.slice(1);
+
+function slider({ key, label, icon, iconClass, value, muted, onChange, onMute }) {
+  const b = document.createElement('button');
+  b.className = 'sl focusable' + (muted ? ' muted' : '');
+  b.dataset.key = key;
+  b.innerHTML = `<span class="sl-ic ${iconClass || ''}"></span><span class="sl-name"></span><span class="sl-track"><span class="sl-fill"></span></span><span class="sl-val"></span>`;
+  const ic = b.querySelector('.sl-ic');
+  if (icon.startsWith('<')) ic.innerHTML = icon; else ic.textContent = icon;
+  b.querySelector('.sl-name').textContent = label;
+  b._v = value;
+  b._muted = !!muted;
+  let t;
+  const paint = () => {
+    b.querySelector('.sl-fill').style.width = Math.round(b._v * 100) + '%';
+    b.querySelector('.sl-val').textContent = b._muted ? 'Ticho' : Math.round(b._v * 100) + ' %';
+    b.classList.toggle('muted', b._muted);
+  };
+  b.adjust = (d) => {
+    b._v = Math.max(0, Math.min(1, Math.round((b._v + d) * 20) / 20));
+    paint();
+    sounds.move();
+    clearTimeout(t);
+    t = setTimeout(() => onChange(b._v).catch((e) => notify(e.message, 'warn')), 70);
+  };
+  b.addEventListener('click', () => {
+    b._muted = !b._muted;
+    paint();
+    sounds.toggle();
+    onMute(b._muted).catch((e) => notify(e.message, 'warn'));
+  });
+  b.addEventListener('focus', () => sounds.move());
+  paint();
+  return b;
+}
+
+async function mixer() {
+  try { return await api.mixer.list(); } catch { return null; }
+}
+
+// music ----------------------------------------------------------
+function npRow() {
+  const row = document.createElement('div');
+  row.className = 'np-row';
+  row.innerHTML = `<div class="m-art" aria-hidden="true">${svg('music')}<span class="eq"><i></i><i></i><i></i></span></div>
+    <div class="m-text"><small>Spotify · <span class="mState"></span></small><b class="mTitle"></b><span class="mArtist"></span></div>
+    <div class="m-btns">
+      <button class="mbtn focusable" data-key="prev" aria-label="Predošlá">${svg('prev')}</button>
+      <button class="mbtn big focusable" data-key="playpause" aria-label="Prehrať alebo pozastaviť">${svg('pause', 'i-pause')}${svg('play', 'i-play')}</button>
+      <button class="mbtn focusable" data-key="next" aria-label="Ďalšia">${svg('next')}</button>
+    </div>`;
+  row.querySelectorAll('.mbtn').forEach((b) => {
+    b.addEventListener('click', () => mediaKey(b.dataset.key, b));
+    b.addEventListener('focus', () => sounds.move());
+  });
+  return row;
+}
+
+function paintMedia(scope) {
+  const m = ctx.media;
+  const t = lastTrack || { title: m && m.running ? 'Spotify' : 'Spotify nebeží', artist: m && m.running ? 'Nič nehrá' : 'Spusti ho na PC' };
+  scope.querySelectorAll('.mTitle').forEach((e) => { e.textContent = t.title; });
+  scope.querySelectorAll('.mArtist').forEach((e) => { e.textContent = t.artist; });
+  scope.querySelectorAll('.mState').forEach((e) => { e.textContent = m && m.playing ? 'Hrá' : 'Pozastavené'; });
+  scope.classList.toggle('paused-media', !(m && m.playing));
+}
+
+async function buildMusic() {
+  const body = head('Hudba', ctx.spotify && ctx.spotify.user ? `Spotify · ${ctx.spotify.user}` : 'Spotify');
+  body.appendChild(npRow());
+  paintMedia($('panel'));
+  const mx = await mixer();
+  if (panel !== 'music') return;
+  const sp = mx && mx.apps.find((a) => a.name.toLowerCase() === 'spotify');
+  if (sp) {
+    body.appendChild(slider({
+      key: 'spotify', label: 'Hlasitosť Spotify', icon: svg('music'), iconClass: 'spotify', value: sp.volume, muted: sp.muted,
+      onChange: (v) => api.mixer.setApp(sp.name, { volume: v }),
+      onMute: (m) => api.mixer.setApp(sp.name, { muted: m })
+    }));
+  }
+  if (!ctx.spotify || !ctx.spotify.loggedIn) {
+    const n = document.createElement('p');
+    n.className = 'p-note';
+    n.textContent = 'Na výber playlistov prepoj Spotify v KickBacku › Nastavenia › Spotify.';
+    body.appendChild(n);
+    return;
+  }
+  const strip = document.createElement('div');
+  strip.className = 'pl-strip';
+  strip.innerHTML = '<p class="p-note">Načítavam playlisty…</p>';
+  body.appendChild(strip);
+  try {
+    if (!playlists) playlists = await api.spotify.playlists();
+  } catch (e) {
+    strip.innerHTML = '';
+    const n = document.createElement('p');
+    n.className = 'p-note';
+    n.textContent = e.message;
+    strip.appendChild(n);
+    return;
+  }
+  if (panel !== 'music') return;
+  strip.innerHTML = '';
+  if (!playlists.length) { strip.innerHTML = '<p class="p-note">Nemáš žiadne playlisty.</p>'; return; }
+  for (const p of playlists) {
+    const b = document.createElement('button');
+    b.className = 'pl focusable';
+    b.innerHTML = '<span class="pl-cover"></span><b></b>';
+    b.querySelector('b').textContent = p.name;
+    const cover = b.querySelector('.pl-cover');
+    if (p.image) cover.style.backgroundImage = `url("${p.image}")`;
+    else cover.textContent = p.name.slice(0, 1).toUpperCase();
+    b.addEventListener('focus', () => { sounds.move(); b.scrollIntoView({ inline: 'nearest', block: 'nearest' }); });
+    b.addEventListener('click', async () => {
+      try {
+        await api.spotify.play(p.uri);
+        strip.querySelectorAll('.pl').forEach((x) => x.classList.toggle('playing', x === b));
+        sounds.select();
+        notify(`Hrá playlist ${p.name}`, 'music');
+        setTimeout(refreshMedia, 900);
+      } catch (e) { sounds.error(); notify(e.message, 'warn'); }
+    });
+    strip.appendChild(b);
+  }
+}
+
+// sound ----------------------------------------------------------
+async function buildSound() {
+  const body = head('Zvuk', 'Hlasitosť celého PC aj jednotlivých appiek');
+  const mx = await mixer();
+  if (panel !== 'sound') return;
+  if (!mx) { body.innerHTML = '<p class="p-note">Mixér nie je dostupný.</p>'; return; }
+  const list = document.createElement('div');
+  list.className = 'sl-list';
+  list.appendChild(slider({
+    key: 'master', label: 'Celý systém', icon: svg('sound'), value: mx.master.volume, muted: mx.master.muted,
+    onChange: (v) => api.mixer.master({ volume: v }),
+    onMute: (m) => api.mixer.master({ muted: m })
+  }));
+  const game = ctx.game && ctx.game.fg && ctx.game.fg.exe ? ctx.game.fg.exe.toLowerCase() : '';
+  const apps = [...mx.apps].sort((a, b) => (b.name.toLowerCase() === game) - (a.name.toLowerCase() === game) || (a.name === 'System') - (b.name === 'System'));
+  for (const a of apps) {
+    const low = a.name.toLowerCase();
+    const isGame = low === game;
+    list.appendChild(slider({
+      key: a.name,
+      label: isGame && ctx.game.name ? ctx.game.name : pretty(a.name),
+      icon: isGame ? svg('play') : low === 'spotify' ? svg('music') : pretty(a.name).slice(0, 1),
+      iconClass: low === 'spotify' ? 'spotify' : low === 'discord' ? 'discord' : '',
+      value: a.volume, muted: a.muted,
+      onChange: (v) => api.mixer.setApp(a.name, { volume: v }),
+      onMute: (m) => api.mixer.setApp(a.name, { muted: m })
+    }));
+  }
+  body.appendChild(list);
+  const n = document.createElement('p');
+  n.className = 'p-note';
+  n.textContent = '← → hlasitosť · A stlmiť';
+  body.appendChild(n);
+}
+
+// actions (clips, power) ---------------------------------------------
+function actGrid(items) {
+  const g = document.createElement('div');
+  g.className = 'acts';
+  for (const it of items) {
+    const b = document.createElement('button');
+    b.className = 'act focusable' + (it.cls ? ' ' + it.cls : '');
+    b.dataset.id = it.id;
+    b.dataset.sub = it.sub;
+    b.innerHTML = `${svg(it.icon)}<b></b><span></span>`;
+    b.querySelector('b').textContent = it.label;
+    b.querySelector('span').textContent = it.sub;
+    b.addEventListener('focus', () => { sounds.move(); if (armed && armed !== it.id) disarm(); });
+    b.addEventListener('click', async () => {
+      if (it.confirm && armed !== it.id) {
+        disarm();
+        armed = it.id;
+        sounds.error();
+        b.classList.add('armed');
+        b.querySelector('span').textContent = 'Stlač A ešte raz';
+        return;
+      }
+      disarm();
+      sounds.select();
+      try { await it.run(); } catch (e) { sounds.error(); notify(e.message, 'warn'); }
+    });
+    g.appendChild(b);
+  }
+  return g;
+}
+
+async function buildClips() {
+  const body = head('Klipy', 'Načítavam LookAtThis…');
+  let st = null;
+  try { st = await api.clips.status(); } catch { /* */ }
+  if (panel !== 'clips') return;
+  if (!st || !st.installed) {
+    $('pSub').textContent = 'LookAtThis nie je nainštalovaný';
+    body.innerHTML = '<p class="p-note">Klipy ukladá tvoja appka LookAtThis. Keď ju nainštaluješ a spustíš, ovládaš ju odtiaľto aj skratkou View + X.</p>';
+    return;
+  }
+  $('pSub').textContent = st.running ? 'LookAtThis beží · klip kedykoľvek aj cez View + X' : 'LookAtThis nebeží, spusti ho';
+  const fire = (action, msg) => async () => {
+    await api.clips.fire(action);
+    if (msg) notify(msg, 'clip');
+  };
+  const items = [{ id: 'clip', icon: 'clip', label: 'Uložiť klip', sub: st.hotkeys.clip || 'bez skratky', cls: 'accent', run: fire('clip') }];
+  if (st.actions.short) items.push({ id: 'short', icon: 'bolt', label: 'Krátky klip', sub: st.hotkeys.short, run: fire('short') });
+  items.push({ id: 'record', icon: 'rec', label: 'Nahrávanie', sub: 'spustiť / zastaviť', cls: 'danger', run: fire('record') });
+  if (st.actions.mark) items.push({ id: 'mark', icon: 'flag', label: 'Značka', sub: st.hotkeys.mark, run: fire('mark', 'Značka pridaná') });
+  body.appendChild(actGrid(items));
+}
+
+function buildPower() {
+  const body = head('Napájanie', 'Hry si najprv ulož');
+  body.appendChild(actGrid([
+    { id: 'sleep', icon: 'moon', label: 'Uspať PC', sub: 'Režim spánku', confirm: true, run: () => api.power('sleep') },
+    { id: 'restart', icon: 'restart', label: 'Reštartovať', sub: 'O 3 sekundy', confirm: true, run: () => api.power('restart') },
+    { id: 'shutdown', icon: 'power', label: 'Vypnúť PC', sub: 'O 3 sekundy', cls: 'danger', confirm: true, run: () => api.power('shutdown') },
+    { id: 'quitkb', icon: 'exit', label: 'Ukončiť KickBack', sub: 'Zavrie appku', confirm: true, run: () => api.power('quit') }
+  ]));
+}
+
+const BUILD = { music: buildMusic, sound: buildSound, clips: buildClips, power: buildPower };
+
+// ---------------------------------------------------------------- media
+function renderMini() {
+  const m = ctx.media;
+  const mini = $('mini');
+  mini.hidden = !(m && m.running);
+  if (m && m.title) lastTrack = { title: m.title, artist: m.artist || '' };
+  paintMedia(mini);
+  if (panel === 'music') paintMedia($('panel'));
 }
 
 async function refreshMedia() {
   try { ctx.media = await api.media.info(); } catch { ctx.media = null; }
-  renderMedia(ctx.media);
+  renderMini();
 }
 
-async function mediaKey(btn) {
-  btn.classList.add('tap');
-  setTimeout(() => btn.classList.remove('tap'), 160);
+async function mediaKey(key, btn) {
+  if (btn) { btn.classList.add('tap'); setTimeout(() => btn.classList.remove('tap'), 160); }
   sounds.toggle();
-  try { await api.media.key(btn.dataset.key); } catch (e) { toast(e.message); }
+  try { await api.media.key(key); } catch (e) { notify(e.message, 'warn'); }
   setTimeout(refreshMedia, 450); // Spotify updates its title a moment later
 }
 
-function disarm() {
-  armedQuit = false;
-  $('actQuit').classList.remove('armed');
-  $('quitLabel').textContent = 'Ukončiť hru';
-  $('quitSub').textContent = 'Bez uloženia';
+// ---------------------------------------------------------------- show / hide
+function startTimers() {
+  stopTimers();
+  let tick = 0;
+  timers.push(setInterval(() => { refreshStats(); clock(); session(); if (++tick % 2 === 0) refreshMedia(); }, 1000));
 }
+function stopTimers() { timers.forEach(clearInterval); timers = []; }
 
-function show(data) {
+function showFull(data) {
   ctx = { ...ctx, ...(data || {}) };
-  visible = true;
-  disarm();
+  mode = 'full';
+  armed = null;
+  renderCards();
+  closePanel();
   clock();
   renderContext();
-  renderMedia(ctx.media);
-  document.body.classList.remove('paused');
-  document.body.classList.add('show');
+  document.body.classList.remove('paused', 'pill');
+  document.body.classList.add('full');
   sounds.open();
-  requestAnimationFrame(() => document.querySelector('.act').focus({ preventScroll: true }));
+  requestAnimationFrame(() => card('resume').focus({ preventScroll: true }));
   refreshStats();
-  clearInterval(statsTimer);
-  let tick = 0;
-  statsTimer = setInterval(() => { refreshStats(); clock(); session(); if (++tick % 2 === 0) refreshMedia(); }, 1000);
+  startTimers();
 }
 
 function hideLocal() {
-  visible = false;
-  document.body.classList.remove('show');
-  clearInterval(statsTimer);
-  statsTimer = null;
-  setTimeout(() => { if (!visible) document.body.classList.add('paused'); }, 400);
+  mode = null;
+  panel = null;
+  document.body.classList.remove('full', 'panel-open');
+  $('panel').hidden = true;
+  stopTimers();
+  setTimeout(() => { if (!mode) document.body.classList.add('paused'); }, 400);
 }
 
 async function close() {
@@ -147,73 +527,51 @@ async function close() {
   try { await api.overlay.hide(); } catch { /* */ }
 }
 
-async function act(name) {
-  if (name !== 'quit') disarm();
-  switch (name) {
-    case 'resume': return close();
-    case 'home':
-      sounds.select();
-      hideLocal();
-      return api.launcher.show();
-    case 'mic':
-      try {
-        ctx.micMuted = await api.mic.toggle();
-        sounds.toggle();
-        renderContext();
-        toast(ctx.micMuted ? 'Mikrofón je stlmený' : 'Mikrofón je zapnutý');
-      } catch (e) { sounds.error(); toast(e.message); }
-      return;
-    case 'mode':
-      try {
-        sounds.toggle();
-        toast('Prepínam obraz…');
-        ctx.mode = await api.mode.toggle();
-        renderContext();
-      } catch (e) { sounds.error(); toast(e.message); }
-      return;
-    case 'quit':
-      if (!armedQuit) {
-        armedQuit = true;
-        sounds.error();
-        $('actQuit').classList.add('armed');
-        $('quitLabel').textContent = 'Naozaj ukončiť?';
-        $('quitSub').textContent = 'Stlač A ešte raz';
-        return;
-      }
-      try { await api.game.quit(); sounds.select(); hideLocal(); } catch (e) { sounds.error(); toast(e.message); disarm(); }
-      return;
+api.overlay.onShow((data) => {
+  if (data.mode === 'full') showFull(data);
+  else {
+    mode = data.mode;
+    document.body.classList.remove('paused', 'full');
+    document.body.classList.toggle('pill', data.mode === 'pill');
   }
-}
+  if (data.toast) notify(data.toast.text, data.toast.icon);
+});
+api.overlay.onHide(() => { document.body.classList.remove('pill'); hideLocal(); });
+if (api.onNotify) api.onNotify((n) => notify(n.text, n.icon));
 
-document.querySelectorAll('.act').forEach((b) => b.addEventListener('click', () => act(b.dataset.act)));
-document.querySelectorAll('.mbtn').forEach((b) => b.addEventListener('click', () => mediaKey(b)));
-document.querySelectorAll('.mbtn').forEach((b) => b.addEventListener('focus', () => { if (visible) sounds.move(); disarm(); }));
-$('media').addEventListener('click', (e) => e.stopPropagation());
-document.querySelectorAll('.act').forEach((b) => b.addEventListener('focus', () => { if (visible) sounds.move(); if (b.dataset.act !== 'quit') disarm(); }));
-$('center').addEventListener('click', (e) => e.stopPropagation());
-document.querySelector('.scrim').addEventListener('click', close);
-
-// The controller comes from the helper (XInput) via main, which works even without focus.
-// The keyboard still works when the overlay does have focus.
+// ---------------------------------------------------------------- input (controller arrives from the helper)
 function onAction(a) {
-  if (!visible) return;
-  if (a === 'back') return close();
-  if (a === 'ok') { const el = document.activeElement; if (el && el.classList.contains('focusable')) el.click(); return; }
-  if (a === 'x') { const p = $('mPlay'); if (!$('media').hidden) mediaKey(p); return; }
-  if (a === 'lb' || a === 'rb') { if (!$('media').hidden) mediaKey(document.querySelector(`.mbtn[data-key="${a === 'lb' ? 'prev' : 'next'}"]`)); return; }
-  if (['left', 'right', 'up', 'down'].includes(a)) {
-    const el = document.activeElement;
-    if (!el || !el.classList.contains('focusable')) { document.querySelector('.act').focus({ preventScroll: true }); return; }
-    moveFocus(a, document);
+  if (mode !== 'full') return;
+  const active = document.activeElement;
+  const inPanel = active && $('panel').contains(active);
+  const dirs = ['left', 'right', 'up', 'down'];
+
+  if (a === 'back') {
+    if (inPanel) { sounds.back(); card(panel).focus({ preventScroll: true }); return; }
+    if (panel) { sounds.back(); closePanel(); return; }
+    return close();
   }
+  if (dirs.includes(a)) {
+    if (!active || !active.classList.contains('focusable')) { card('resume').focus({ preventScroll: true }); return; }
+    if (inPanel && active.classList.contains('sl') && (a === 'left' || a === 'right')) { active.adjust(a === 'right' ? 0.05 : -0.05); return; }
+    if (!inPanel) {
+      if (a === 'up' && panel) { const f = $('panel').querySelector('.focusable'); if (f) f.focus({ preventScroll: true }); return; }
+      moveFocus(a, $('cards'));
+      return;
+    }
+    const moved = moveFocus(a, $('panel'));
+    if (!moved && a === 'down') card(panel).focus({ preventScroll: true });
+    return;
+  }
+  if (a === 'ok') { if (active && active.classList.contains('focusable')) active.click(); return; }
+  if (a === 'x') return mediaKey('playpause');
+  if (a === 'lb') return mediaKey('prev');
+  if (a === 'rb') return mediaKey('next');
 }
+
 createInput(onAction, null, { gamepad: false });
 api.overlay.onPad((button) => onAction(button));
-
-api.overlay.onShow((data) => show(data));
-api.overlay.onHide(() => hideLocal());
-api.mode.onChange((m) => { ctx.mode = m; renderContext(); });
-document.body.classList.add('paused');
+document.querySelector('.scrim').addEventListener('click', close);
 
 // In a plain browser (mock), open immediately so the overlay can be looked at.
-if (!window.kb) show(await api.overlay.context());
+if (!window.kb) showFull(await api.overlay.context());

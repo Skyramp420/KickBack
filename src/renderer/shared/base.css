@@ -99,3 +99,5 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after 
   transition: opacity .3s var(--ease), transform .45s var(--spring); z-index: 100; pointer-events: none;
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
+
+@keyframes fadein { from { opacity: 0; } to { opacity: 1; } }

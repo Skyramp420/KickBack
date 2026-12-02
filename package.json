@@ -1,8 +1,8 @@
 {
   "name": "kickback",
   "productName": "KickBack",
-  "version": "0.3.0",
-  "description": "Gauč režim pre PC: herný launcher v štýle konzoly a prepínanie na projektor jedným tlačidlom. Od WheresTheApp.",
+  "version": "0.4.0",
+  "description": "Gauč režim pre PC: konzolový launcher hier a ovládacie centrum namiesto Game Baru. Od WheresTheApp.",
   "main": "main.js",
   "author": "Alex (WheresTheApp)",
   "license": "MIT",

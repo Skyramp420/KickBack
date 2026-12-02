@@ -21,55 +21,63 @@ contextBridge.exposeInMainWorld('kb', {
     hide: (id) => call('library:hide', id),
     unhideAll: () => call('library:unhideAll'),
     resetArtwork: () => call('library:resetArtwork'),
+    openFolder: (id) => call('library:openFolder', id),
     onUpdate: on('library:update')
   },
   game: {
     launch: (id) => call('game:launch', id),
     quit: () => call('game:quit')
   },
-  mode: {
-    state: () => call('mode:state'),
-    toggle: () => call('mode:toggle'),
-    enter: () => call('mode:enter'),
-    exit: () => call('mode:exit'),
-    saveProjector: () => call('mode:saveProjector'),
-    onChange: on('mode:changed')
-  },
-  displays: { list: () => call('displays:list') },
-  audio: {
-    list: () => call('audio:list'),
-    setProjectorOutput: (id) => call('audio:setProjectorOutput', id)
-  },
-  mic: { toggle: () => call('mic:toggle') },
-  media: {
-    info: () => call('media:info'),
-    key: (k) => call('media:key', k)
-  },
   settings: {
     get: () => call('settings:get'),
     set: (k, v) => call('settings:set', k, v)
   },
+  update: {
+    get: () => call('update:get'),
+    check: () => call('update:check'),
+    install: () => call('update:install'),
+    onStatus: on('update:status')
+  },
   launcher: {
     show: () => call('launcher:show'),
     hide: () => call('launcher:hide'),
-    launchDone: () => call('launcher:launchDone'),
     onShown: on('launcher:shown'),
-    onGuide: on('pad:guide'),
-    onToast: on('toast')
+    onGuide: on('pad:guide')
   },
   overlay: {
+    open: () => call('overlay:open'),
     hide: () => call('overlay:hide'),
     context: () => call('overlay:context'),
     onShow: on('overlay:show'),
     onHide: on('overlay:hide'),
     onPad: on('pad:button')
   },
+  onNotify: on('notify'),
+  mouse: { set: (on) => call('mouse:set', on) },
+  screenshot: () => call('screenshot:take'),
+  clips: {
+    status: () => call('clips:status'),
+    fire: (action) => call('clips:fire', action)
+  },
+  power: (kind) => call('power:do', kind),
   stats: { read: () => call('stats:read') },
-  update: {
-    get: () => call('update:get'),
-    check: () => call('update:check'),
-    install: () => call('update:install'),
-    onStatus: on('update:status')
+  mic: { toggle: () => call('mic:toggle') },
+  media: {
+    info: () => call('media:info'),
+    key: (k) => call('media:key', k)
+  },
+  mixer: {
+    list: () => call('mixer:list'),
+    setApp: (name, patch) => call('mixer:setApp', name, patch),
+    master: (patch) => call('mixer:master', patch)
+  },
+  spotify: {
+    status: () => call('spotify:status'),
+    setClientId: (id) => call('spotify:setClientId', id),
+    login: () => call('spotify:login'),
+    logout: () => call('spotify:logout'),
+    playlists: () => call('spotify:playlists'),
+    play: (uri) => call('spotify:play', uri)
   },
   quit: () => call('app:quit')
 });
