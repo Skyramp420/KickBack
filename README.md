@@ -2,12 +2,18 @@
 
 Gauč režim pre Windows PC: konzolový launcher hier ovládaný gamepadom a ovládacie centrum namiesto Xbox Game Baru.
 
-## Čo vie (v0.6)
+## Čo vie (v0.7)
 
 - **Pocit ako na konzole:** focus ring, ktorý plynulo „pretečie“ medzi prvkami (pružinová fyzika s jemným prekmitom), jelly stlačenie, menu a panely, ktoré sa rozvinú priamo z dlaždice alebo karty, pružný indikátor sekcií a sklo so svetlom na hranách.
 - **Farby ako na PS5:** celé pozadie, lišty a karty sa jemne prefarbia podľa artworku vybranej hry.
 - **Spotify centrum:** na domove stlač kartu Spotify (A). Veľký prehrávač s obalom albumu, posunom v skladbe, náhodne/opakovať, hlasitosťou Spotify, tvojimi playlistmi a **vyhľadávaním hudby** (skladby, interpreti, playlisty) cez klávesnicu na obrazovke. V pozadí beží animácia, ktorá reaguje na hudbu, a vypne sa hneď, ako centrum zavrieš alebo okno nie je vidieť.
-- **Spustenie hry, ktoré počká na hru:** obrazovka spustenia zmizne až vtedy, keď sa naozaj ukáže okno hry (cez pol obrazovky), takže prečká aj pred-launchery ako vo Forze. Keď sa hra dlho nespúšťa, ponúkne *Čakať ďalej* alebo *Späť do menu* (B kedykoľvek).
+- **Spustenie hry bez myši:** KickBack sleduje hru od kliknutia až po jej zatvorenie a sám rieši, čo sa deje medzi tým:
+  - Hru pozná podľa priečinka, pri Xbox / Game Pass hrách podľa balíka (aj keď bežia z `C:\XboxGames`), podľa názvu exe a aj podľa procesov, ktoré hra sama spustí.
+  - Obrazovka spustenia zmizne, až keď je hore skutočné okno hry, a hra dostane fokus, takže ovládač ide hneď do hry.
+  - Malé okno hry (pred-launcher, úvod, EULA), ktoré nezmizne do 8 s, alebo nové okno Steamu, Xbox appky či EA (cloud konflikt, prihlásenie, aktualizácia), ktoré tam ostane: KickBack ustúpi, dá tomu oknu fokus a zapne myš na ovládači (A klikne). Keď sa hra ukáže, myš sa sama vypne.
+  - Keď sa nič nespustí do 30 s: *Ukázať Steam/Xbox*, *Skúsiť znova*, *Čakať ďalej* alebo *Späť do menu* (B kedykoľvek). Keď hra beží, ale okno neukáže: *Ukázať okno hry*.
+  - Po zatvorení hry sa KickBack vráti do popredia aj s fokusom a zapíše čas hrania (už aj pri Xbox hrách).
+  - Každé spustenie si zapíše, čo videl, do `%APPDATA%\KickBack\launch-logs` (posledných 15), aby sa dalo zistiť, prečo niečo nevyšlo.
 - **Steam na inom účte:** KickBack vie, na ktorom Steam účte je hra nainštalovaná, a pri spustení upozorní, ak si v Steame prihlásený na inom (vtedy sa hra často nespustí). Hra je v knižnici aj tak, len s upozornením.
 - **Konzolový launcher:** intro pri štarte, živé pozadie s artworkom hry, dýchajúca žiara na vybranej hre, šetrič obrazovky s hodinami a notifikácie v rohu. Animácie sa zastavia, keď okno nie je vidieť, takže počas hrania nežerú GPU.
 - **Knižnica:** Steam (s herným časom), Epic a Xbox / Game Pass. **LB/RB** prepínajú kategórie, **X** otvorí vyhľadávanie s klávesnicou na obrazovke, **≡** mení zoradenie a **Y** otvorí možnosti hry (obľúbená, priečinok hry, skryť).

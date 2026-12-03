@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('kb', {
   game: {
     launch: (id) => call('game:launch', id),
     cancel: () => call('launch:cancel'),
+    action: (id) => call('launch:action', id),
     onStatus: on('launch:status'),
     quit: () => call('game:quit')
   },

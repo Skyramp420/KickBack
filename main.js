@@ -1,6 +1,6 @@
 // KickBack — od WheresTheApp
 // Couch-mode launcher: console-style game library and a control-center overlay instead of Game Bar.
-const { app, BrowserWindow, ipcMain, screen, shell, globalShortcut, Tray, Menu, nativeImage, protocol, net, desktopCapturer, session } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, shell, globalShortcut, Tray, Menu, nativeImage, protocol, net, desktopCapturer, session: electronSession } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
@@ -10,6 +10,7 @@ const { Helper } = require('./src/main/helper');
 const { Store } = require('./src/main/store');
 const { Library } = require('./src/main/library');
 const { Spotify } = require('./src/main/spotify');
+const { GameSession, learnableDir } = require('./src/main/tracker');
 const steam = require('./src/main/library/steam');
 const stats = require('./src/main/stats');
 const updater = require('./src/main/updater');
@@ -29,9 +30,6 @@ let tray = null;
 let helper, store, library, spotify;
 let launching = false;
 let currentGame = null;   // { id, name, startedAt, seenAt, fg? }
-let watchTimer = null;
-let launchWatch = null;
-let launchBlurFallback = false; // games we cannot watch (no folder): hide when something takes focus
 let steamActive = null;         // the account signed in to Steam, refreshed now and then
 let mouseMode = false;
 let quitting = false;
@@ -101,6 +99,8 @@ function showLauncher() {
   launcher.show();
   placeLauncher();
   launcher.focus();
+  // Windows does not let a background app take focus; borrow it so the controller works at once
+  if (helper) helper.call('window.focus', { hwnd: hwndOf(launcher) }).catch(() => {});
   send(launcher, 'launcher:shown');
 }
 
@@ -115,10 +115,6 @@ function createLauncher() {
   });
   launcher.loadFile(path.join(__dirname, 'src', 'renderer', 'launcher', 'index.html'));
   launcher.once('ready-to-show', () => showLauncher());
-  launcher.on('blur', () => {
-    // Only for games we cannot watch: something took focus, so it is probably the game.
-    if (launching && launchBlurFallback) setTimeout(() => { if (launching && launcher && !launcher.isFocused()) finishLaunch(); }, 1500);
-  });
   launcher.on('close', (e) => { if (!quitting) { e.preventDefault(); launcher.hide(); } });
 }
 
@@ -139,7 +135,7 @@ function createOverlay() {
 
 async function showOverlay(mode = 'full', extra = {}) {
   if (!overlay || overlay.isDestroyed()) createOverlay();
-  if (mode === 'full' && mouseMode) { mouseMode = false; helper.call('pad.mouse', { on: false }).catch(() => {}); }
+  if (mode === 'full' && mouseMode) { mouseMode = false; autoMouse = false; helper.call('pad.mouse', { on: false }).catch(() => {}); }
   const d = screen.getPrimaryDisplay();
   overlay.setBounds(d.bounds);
   if (mode === 'full') {
@@ -211,11 +207,62 @@ function setMouseMode(on) {
 }
 
 // ---------------------------------------------------------------- games
-const gameDirs = (g) => [...new Set([g.installDir, g.exe ? path.dirname(g.exe) : null].filter((d) => d && d.length > 3))];
+// One GameSession per launch (src/main/tracker.js) follows the game from the click until it
+// closes. Here we only act on what it decides: hide KickBack, give the game focus, step aside
+// with the controller as a mouse when a launcher or a store dialog wants a click, come back after.
+let session = null;
+let sessionTimer = null;
+let autoMouse = false;     // mouse mode we turned on ourselves (turned off again when the game is up)
+
+function runLaunchCommand(g) {
+  if (g.launch.type === 'url') shell.openExternal(g.launch.url);
+  else if (g.launch.type === 'appx') spawn('explorer.exe', ['shell:AppsFolder\\' + g.launch.aumid], { detached: true, stdio: 'ignore' }).unref();
+  else throw new Error('Neviem, ako túto hru spustiť');
+}
+
+// ---- launch logs: every launch writes what KickBack saw, so a wrong guess can be looked at later
+const LOG_KEEP = 15;
+function openLaunchLog(g) {
+  const dir = path.join(app.getPath('userData'), 'launch-logs');
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    const files = fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl')).sort();
+    for (const f of files.slice(0, Math.max(0, files.length - LOG_KEEP + 1))) fs.unlinkSync(path.join(dir, f));
+  } catch { /* */ }
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-');
+  const file = path.join(dir, `${stamp} ${g.name.replace(/[\\/:*?"<>|]/g, '').slice(0, 40)}.jsonl`);
+  let last = '';
+  const t0 = Date.now();
+  const write = (obj) => fs.appendFile(file, JSON.stringify({ t: Date.now() - t0, ...obj }) + '\n', () => {});
+  write({ ev: 'launch', game: { id: g.id, name: g.name, source: g.source, installDir: g.installDir, exe: g.exe, launch: g.launch, exeNames: g.exeNames } });
+  return {
+    event: (ev) => write({ ev }),
+    snap(snap) {
+      const v = {
+        procs: (snap.procs || []).map((p) => `${p.name}#${p.pid}:${p.why}${p.pkg ? ':' + p.pkg : ''}`).sort(),
+        wins: (snap.wins || []).map((w) => `${w.owner}|${w.proc}|${w.hwnd}|${w.min ? 'min' : `${w.w}x${w.h}@${w.cover}`}${w.fg ? '|fg' : ''}${w.owned ? '|owned' : ''}|${w.title}`).sort(),
+        fg: snap.fg ? `${snap.fg.name}#${snap.fg.pid}` : null
+      };
+      const sig = JSON.stringify(v);
+      if (sig !== last) { last = sig; write({ snap: v, paths: (snap.procs || []).map((p) => p.path).filter(Boolean) }); }
+    }
+  };
+}
+
+function endSession() {
+  clearTimeout(sessionTimer);
+  sessionTimer = null;
+  session = null;
+}
+
+async function scanFor(s, timeout = 5000) {
+  return helper.call('game.scan', s.scanArgs(), timeout);
+}
 
 async function launchGame(id) {
   const g = library.find(id);
   if (!g) throw new Error('Hra sa nenašla');
+  endSession();
   library.recordPlay(id);
   currentGame = { id: g.id, name: g.name, startedAt: Date.now() };
   launching = true;
@@ -228,95 +275,144 @@ async function launchGame(id) {
       note = `Hra je na účte ${g.steamOwner.name || 'iný Steam účet'}${steamActive.name ? `, v Steame si prihlásený ako ${steamActive.name}` : ''}.`;
     }
   }
-  if (g.launch.type === 'url') shell.openExternal(g.launch.url);
-  else if (g.launch.type === 'appx') spawn('explorer.exe', ['shell:AppsFolder\\' + g.launch.aumid], { detached: true, stdio: 'ignore' }).unref();
-  watchGame(g);
-  watchLaunch(g, note);
+  const s = new GameSession(g, { learned: (store.get('learned') || {})[g.id] });
+  s.g = g;
+  s.note = note;
+  s.ticks = 0;
+  s.log = openLaunchLog(g);
+  session = s;
+  // what is already open before the click (Steam, Xbox app…) is not a prompt
+  try { s.setBaseline(await scanFor(s, 4000)); } catch (e) { s.log.event({ type: 'scan-error', error: e.message }); }
+  s.start(Date.now());
+  runLaunchCommand(g);
+  send(launcher, 'launch:status', { phase: 'starting', note });
+  sessionTimer = setTimeout(tickSession, 400);
   return { note };
 }
 
-function finishLaunch() {
-  clearInterval(launchWatch);
-  launchWatch = null;
-  if (!launching) return;
-  send(launcher, 'launch:status', { phase: 'ready' });
-  // let the light burst play, then step aside
-  setTimeout(() => { if (launching && launcher) { launcher.hide(); launching = false; } }, 1100);
-}
-
-// The launch animation stays until the game's own window is really up. Pre-launchers and
-// splash screens (small windows) or a Steam dialog do not count, so they can show on top.
-function watchLaunch(g, note) {
-  clearInterval(launchWatch);
-  const dirs = gameDirs(g);
-  launchBlurFallback = !dirs.length && g.source !== 'steam';
-  const started = Date.now();
-  let phase = 'starting', stuckAt = 0, screenSize = null, busy = false;
-  send(launcher, 'launch:status', { phase, note });
-  launchWatch = setInterval(async () => {
-    if (busy) return;
-    if (!launching) { clearInterval(launchWatch); return; }
-    busy = true;
-    try {
-      if (!screenSize) screenSize = await helper.call('screen.size').catch(() => null);
-      let wins = [];
-      if (dirs.length) wins = await helper.call('proc.windows', { dirs }, 4000).catch(() => []);
-      let running = wins.length > 0;
-      if (!running && dirs.length) running = (await helper.call('proc.under', { dirs }, 4000).catch(() => [])).length > 0;
-      if (!running && g.source === 'steam') running = String(await steam.runningAppId()) === String(g.steamAppId);
-      const area = screenSize ? screenSize.w * screenSize.h : 0;
-      const big = wins.some((w) => (area ? w.w * w.h >= area * 0.35 : w.w >= 1200));
-      if (big) { finishLaunch(); return; }
-      if (running && phase !== 'loading') { phase = 'loading'; send(launcher, 'launch:status', { phase, note }); }
-      const waited = Date.now() - started;
-      if (!running && waited > 25000 && (!stuckAt || waited - stuckAt > 45000)) {
-        stuckAt = waited;
-        send(launcher, 'launch:status', { phase: 'stuck', note });
-      }
-      if (waited > 5 * 60 * 1000) clearInterval(launchWatch); // stay on the animation, B goes back
-    } finally { busy = false; }
-  }, 700);
-}
-
-function cancelLaunch() {
-  clearInterval(launchWatch);
-  launchWatch = null;
-  launching = false;
-  return true;
-}
-
-// Is the game running? Any process started from its folder (works for Steam, Epic and Xbox),
-// plus Steam's own "running app" for Steam games. When it disappears, come back.
-function watchGame(g) {
-  clearInterval(watchTimer);
-  const dirs = [...new Set([g.installDir, g.exe ? path.dirname(g.exe) : null].filter((d) => d && d.length > 3))];
-  let seenAt = 0, missing = 0;
-  const started = Date.now();
-  watchTimer = setInterval(async () => {
-    let running = false;
-    try { if (dirs.length) running = (await helper.call('proc.under', { dirs }, 5000)).length > 0; } catch { /* */ }
-    if (!running && g.source === 'steam') running = String(await steam.runningAppId()) === String(g.steamAppId);
-
-    if (running) {
-      missing = 0;
-      if (!seenAt) { seenAt = Date.now(); if (currentGame && currentGame.id === g.id) currentGame.seenAt = seenAt; }
-      return;
+async function tickSession() {
+  const s = session;
+  if (!s) return;
+  let snap = null;
+  try { snap = await scanFor(s); } catch (e) { s.log.event({ type: 'scan-error', error: e.message }); }
+  if (s !== session) return;
+  if (snap) {
+    if (s.g.source === 'steam' && s.ticks++ % (s.mode === 'play' ? 2 : 4) === 0) {
+      s.steamRunning = String(await steam.runningAppId().catch(() => 0)) === String(s.g.steamAppId);
     }
-    if (!seenAt) {
-      if (Date.now() - started > 4 * 60 * 1000) clearInterval(watchTimer); // never saw it (other launcher), give up
-      return;
+    if (s !== session) return;
+    s.log.snap(snap);
+    const events = s.step(snap, Date.now(), { steamRunning: !!s.steamRunning });
+    for (const e of events) {
+      s.log.event(e);
+      await onSessionEvent(s, e);
+      if (s !== session) return;
     }
-    if (++missing < 2) return; // tolerate a short gap (e.g. a game restarting into its real exe)
-    clearInterval(watchTimer);
-    const minutes = Math.round((Date.now() - seenAt) / 60000);
-    library.addPlaytime(g.id, minutes);
-    currentGame = null;
+    // you went back to the menu and the game never came: stop looking after a while
+    if (s.cancelled && s.mode === 'launch' && !s.firstProcAt && Date.now() - s.since > 3 * 60 * 1000) { endSession(); return; }
+  }
+  if (session === s && s.mode !== 'ended') sessionTimer = setTimeout(tickSession, s.mode === 'play' ? 2000 : 500);
+}
+
+async function focusWindow(hwnd) {
+  if (!hwnd) return;
+  await helper.call('window.focus', { hwnd }).catch(() => {});
+}
+
+// KickBack steps aside so a launcher / store dialog can be clicked with the controller.
+async function stepAside(s, w, text) {
+  if (launcher && launcher.isVisible()) launcher.hide();
+  await sleep(160);
+  await focusWindow(w.hwnd);
+  if (!mouseMode) { autoMouse = true; setMouseMode(true); }
+  setTimeout(() => notify(text, 'pad'), 450);
+}
+
+async function onSessionEvent(s, e) {
+  const g = s.g;
+  if (e.type === 'phase') {
+    if (launching && !s.cancelled) send(launcher, 'launch:status', { ...e, note: s.note });
+    return;
+  }
+  if (e.type === 'aside') {
+    if (s.cancelled) return;
+    const text = e.why === 'prompt'
+      ? `${e.label || 'Obchod'} niečo potrebuje · myš máš na ovládači, A klikne`
+      : `${g.name} čaká na kliknutie · myš máš na ovládači, A klikne`;
+    await stepAside(s, e, text);
+    return;
+  }
+  if (e.type === 'ready') {
+    if (currentGame && currentGame.id === g.id) { currentGame.fg = { pid: e.pid, hwnd: e.hwnd }; currentGame.seenAt = s.firstProcAt || Date.now(); }
+    // remember where the game really lives (Game Pass games run from a different folder than they are registered in)
+    if (e.path && learnableDir(path.dirname(e.path))) {
+      const learned = { ...(store.get('learned') || {}) };
+      const prev = learned[g.id] || {};
+      if (prev.dir !== path.dirname(e.path)) { learned[g.id] = { dir: path.dirname(e.path), name: path.basename(e.path) }; store.set('learned', learned); }
+    }
+    if (autoMouse && mouseMode) setMouseMode(false);
+    autoMouse = false;
+    if (s.cancelled) return;
+    rumble(90, 0.35);
+    if (launcher && launcher.isVisible() && launching) {
+      send(launcher, 'launch:status', { phase: 'ready', note: s.note });
+      await sleep(1100); // the light burst
+      if (session !== s) return;
+      launcher.hide();
+    }
+    launching = false;
+    await sleep(120);
+    await focusWindow(e.hwnd);
+    return;
+  }
+  if (e.type === 'fg') {
+    if (currentGame && currentGame.id === g.id) currentGame.fg = { pid: e.pid, hwnd: e.hwnd };
+    return;
+  }
+  if (e.type === 'ended') {
+    endSession();
+    if (e.minutes > 0) library.addPlaytime(g.id, e.minutes);
+    if (currentGame && currentGame.id === g.id) currentGame = null;
     if (mouseMode) setMouseMode(false);
+    autoMouse = false;
+    launching = false;
     hideOverlay({ refocusGame: false });
     showLauncher();
     pushLibrary();
-    setTimeout(() => send(launcher, 'notify', { text: `${g.name} · hral si ${fmtMinutes(minutes)}`, icon: 'game' }), 700);
-  }, 3000);
+    const text = e.reason === 'closed' ? `${g.name} sa zavrela skôr, ako sa spustila` : `${g.name} · hral si ${fmtMinutes(e.minutes)}`;
+    setTimeout(() => send(launcher, 'notify', { text, icon: 'game' }), 700);
+  }
+}
+
+// Buttons on the launch screen.
+async function launchAction(id) {
+  const s = session;
+  if (!s) return false;
+  s.log.event({ type: 'action', id });
+  if (id === 'back') return cancelLaunch();
+  if (id === 'wait') { s.wait(Date.now()); return true; }
+  if (id === 'retry') {
+    s.retry(Date.now());
+    runLaunchCommand(s.g);
+    send(launcher, 'launch:status', { phase: 'starting', note: s.note });
+    return true;
+  }
+  if (id === 'show') {
+    const w = s.showTarget(await scanFor(s));
+    if (!w) throw new Error('Okno hry som nenašiel');
+    const isStore = w.owner === 'store';
+    await stepAside(s, w, isStore ? 'Myš máš na ovládači, A klikne' : `${s.g.name} · myš máš na ovládači, A klikne`);
+    return true;
+  }
+  return false;
+}
+
+// B on the launch screen: back to the menu. If the game still comes up later, it is tracked
+// (play time, coming back when it closes) but KickBack does not jump around.
+function cancelLaunch() {
+  launching = false;
+  if (session) session.cancelled = true;
+  return true;
 }
 
 async function quitGame() {
@@ -401,6 +497,7 @@ function registerIpc() {
   });
   h('game:launch', (id) => launchGame(id));
   h('launch:cancel', () => cancelLaunch());
+  h('launch:action', (id) => launchAction(id));
   h('game:quit', () => quitGame());
 
   h('settings:get', () => ({
@@ -474,7 +571,7 @@ app.whenReady().then(async () => {
 
   // The music visualizer listens to what the PC plays (system loopback). Only our own pages ask,
   // only while a music view is on screen, and no picker is shown.
-  session.defaultSession.setDisplayMediaRequestHandler((_req, callback) => {
+  electronSession.defaultSession.setDisplayMediaRequestHandler((_req, callback) => {
     desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1, height: 1 } })
       .then((sources) => callback(sources.length ? { video: sources[0], audio: 'loopback' } : {}))
       .catch(() => callback({}));

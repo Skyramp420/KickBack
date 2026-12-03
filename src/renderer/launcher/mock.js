@@ -87,7 +87,14 @@ export default {
     onUpdate: noop
   },
   game: {
-    launch: async () => { setTimeout(() => statusCb && statusCb({ phase: 'loading' }), 1500); setTimeout(() => statusCb && statusCb({ phase: new URLSearchParams(location.search).has('stuck') ? 'stuck' : 'ready' }), 4000); return { note: new URLSearchParams(location.search).has('owner') ? 'Hra je na účte aurax2, v Steame si prihlásený ako aurax.' : null }; },
+    launch: async () => {
+      const q = new URLSearchParams(location.search);
+      setTimeout(() => statusCb && statusCb({ phase: 'loading' }), 1500);
+      if (q.has('splash')) setTimeout(() => statusCb && statusCb({ phase: 'splash', actions: ['show', 'back'] }), 2500);
+      setTimeout(() => statusCb && statusCb(q.has('stuck') ? { phase: 'stuck', actions: ['show', 'retry', 'back'], showLabel: 'Ukázať Steam' } : { phase: 'ready' }), 4000);
+      return { note: q.has('owner') ? 'Hra je na účte aurax2, v Steame si prihlásený ako aurax.' : null };
+    },
+    action: async (id) => { if (id === 'retry') setTimeout(() => statusCb && statusCb({ phase: 'loading' }), 800); return true; },
     cancel: async () => true,
     onStatus: (cb) => { statusCb = cb; return () => {}; },
     quit: async () => true

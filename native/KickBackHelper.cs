@@ -1007,6 +1007,265 @@ namespace KickBack
         }
     }
 
+    // ------------------------------------------------------------------ Game tracker
+    // One call that tells KickBack everything about a starting / running game: which processes
+    // belong to it (by folder, by Xbox package, by exe name, or as a child of one of those) and
+    // which windows are up, how big they are on their own monitor, and what has the focus.
+    public static class Tracker
+    {
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct PROCESSENTRY32W
+        {
+            public uint dwSize; public uint cntUsage; public uint th32ProcessID; public IntPtr th32DefaultHeapID;
+            public uint th32ModuleID; public uint cntThreads; public uint th32ParentProcessID; public int pcPriClassBase;
+            public uint dwFlags;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string szExeFile;
+        }
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint pid);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+        static extern bool Process32FirstW(IntPtr snap, ref PROCESSENTRY32W e);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+        static extern bool Process32NextW(IntPtr snap, ref PROCESSENTRY32W e);
+        [DllImport("kernel32.dll")]
+        static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+        [DllImport("kernel32.dll")]
+        static extern bool CloseHandle(IntPtr h);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+        static extern bool QueryFullProcessImageName(IntPtr h, int flags, StringBuilder sb, ref int size);
+        [DllImport("kernel32.dll")]
+        static extern bool GetProcessTimes(IntPtr h, out long creation, out long exit, out long kernel, out long user);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+        static extern int GetPackageFamilyName(IntPtr h, ref uint len, StringBuilder name);
+
+        delegate bool EnumProc(IntPtr h, IntPtr l);
+        [DllImport("user32.dll")]
+        static extern bool EnumWindows(EnumProc cb, IntPtr l);
+        [DllImport("user32.dll")]
+        static extern bool IsWindowVisible(IntPtr h);
+        [DllImport("user32.dll")]
+        static extern bool IsIconic(IntPtr h);
+        [DllImport("user32.dll")]
+        static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+        [DllImport("user32.dll")]
+        static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")]
+        static extern IntPtr GetWindow(IntPtr h, uint cmd);
+        [DllImport("user32.dll")]
+        static extern int GetWindowLong(IntPtr h, int index);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        static extern int GetWindowText(IntPtr h, StringBuilder sb, int max);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        static extern int GetClassName(IntPtr h, StringBuilder sb, int max);
+        [StructLayout(LayoutKind.Sequential)]
+        struct RECT { public int left, top, right, bottom; }
+        [StructLayout(LayoutKind.Sequential)]
+        struct MONITORINFO { public int cbSize; public RECT rcMonitor; public RECT rcWork; public uint dwFlags; }
+        [DllImport("user32.dll")]
+        static extern bool GetWindowRect(IntPtr h, out RECT r);
+        [DllImport("user32.dll")]
+        static extern IntPtr MonitorFromWindow(IntPtr h, uint flags);
+        [DllImport("user32.dll")]
+        static extern bool GetMonitorInfo(IntPtr m, ref MONITORINFO mi);
+        [DllImport("dwmapi.dll")]
+        static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int value, int size);
+
+        class Proc { public uint pid, ppid; public string name, path, pkg; public double start; public bool probed; }
+        static readonly Dictionary<uint, Proc> cache = new Dictionary<uint, Proc>();
+        static bool pkgApi = true;
+
+        static void Probe(Proc p)
+        {
+            p.probed = true;
+            IntPtr h = OpenProcess(0x1000, false, p.pid); // PROCESS_QUERY_LIMITED_INFORMATION
+            if (h == IntPtr.Zero) return;
+            try
+            {
+                var sb = new StringBuilder(1024);
+                int size = sb.Capacity;
+                if (QueryFullProcessImageName(h, 0, sb, ref size)) p.path = sb.ToString();
+                long c, e, k, u;
+                if (GetProcessTimes(h, out c, out e, out k, out u) && c > 0) p.start = (c - 116444736000000000L) / 10000.0;
+                if (pkgApi)
+                {
+                    try
+                    {
+                        uint len = 256;
+                        var pk = new StringBuilder((int)len);
+                        if (GetPackageFamilyName(h, ref len, pk) == 0) p.pkg = pk.ToString();
+                    }
+                    catch (EntryPointNotFoundException) { pkgApi = false; }
+                }
+            }
+            finally { CloseHandle(h); }
+        }
+
+        // Every process with its parent; the expensive bits (path, start, package) are looked up
+        // once per process and cached, so a scan every half second stays cheap.
+        static List<Proc> Processes()
+        {
+            var list = new List<Proc>();
+            var alive = new HashSet<uint>();
+            IntPtr snap = CreateToolhelp32Snapshot(2, 0);
+            if (snap == new IntPtr(-1) || snap == IntPtr.Zero) return list;
+            try
+            {
+                var e = new PROCESSENTRY32W();
+                e.dwSize = (uint)Marshal.SizeOf(typeof(PROCESSENTRY32W));
+                if (!Process32FirstW(snap, ref e)) return list;
+                do
+                {
+                    uint pid = e.th32ProcessID;
+                    if (pid == 0 || pid == 4) continue;
+                    Proc p;
+                    if (!cache.TryGetValue(pid, out p) || p.name != e.szExeFile || p.ppid != e.th32ParentProcessID)
+                    {
+                        p = new Proc();
+                        p.pid = pid; p.ppid = e.th32ParentProcessID; p.name = e.szExeFile;
+                        cache[pid] = p;
+                    }
+                    alive.Add(pid);
+                    list.Add(p);
+                } while (Process32NextW(snap, ref e));
+            }
+            finally { CloseHandle(snap); }
+            var dead = new List<uint>();
+            foreach (var k in cache.Keys) if (!alive.Contains(k)) dead.Add(k);
+            foreach (var k in dead) cache.Remove(k);
+            return list;
+        }
+
+        static HashSet<string> LowerSet(Dictionary<string, object> args, string key)
+        {
+            var set = new HashSet<string>();
+            if (args == null || !args.ContainsKey(key) || !(args[key] is List<object>)) return set;
+            foreach (var o in (List<object>)args[key]) { var s = o as string; if (!string.IsNullOrEmpty(s)) set.Add(s.ToLowerInvariant()); }
+            return set;
+        }
+
+        static Dictionary<string, object> ProcJson(Proc p, string why)
+        {
+            var d = new Dictionary<string, object>();
+            d["pid"] = p.pid; d["ppid"] = p.ppid; d["name"] = p.name; d["path"] = p.path; d["start"] = p.start; d["why"] = why;
+            if (p.pkg != null) d["pkg"] = p.pkg;
+            return d;
+        }
+
+        public static object Scan(Dictionary<string, object> args)
+        {
+            var roots = new List<string>();
+            foreach (var d in LowerSet(args, "dirs")) { string r = d.TrimEnd('\\', '/'); if (r.Length > 3) roots.Add(r + "\\"); }
+            var families = LowerSet(args, "families");
+            var names = LowerSet(args, "names");
+            var stores = LowerSet(args, "stores");
+            var known = new HashSet<uint>();
+            if (args != null && args.ContainsKey("pids") && args["pids"] is List<object>)
+                foreach (var o in (List<object>)args["pids"]) known.Add(Convert.ToUInt32(o));
+            double since = args != null && args.ContainsKey("since") ? Convert.ToDouble(args["since"]) : 0;
+
+            var procs = Processes();
+            var byPid = new Dictionary<uint, Proc>();
+            foreach (var p in procs) byPid[p.pid] = p;
+            var why = new Dictionary<uint, string>();
+
+            foreach (var p in procs)
+            {
+                string low = p.name.ToLowerInvariant();
+                bool cheap = known.Contains(p.pid) || names.Contains(low);
+                if (!p.probed && (cheap || roots.Count > 0 || families.Count > 0)) Probe(p);
+                if (known.Contains(p.pid)) { why[p.pid] = "known"; continue; }
+                if (p.pkg != null && families.Contains(p.pkg.ToLowerInvariant())) { why[p.pid] = "pkg"; continue; }
+                if (p.path != null)
+                {
+                    string lp = p.path.ToLowerInvariant();
+                    bool under = false;
+                    foreach (var r in roots) if (lp.StartsWith(r)) { under = true; break; }
+                    if (under) { why[p.pid] = "dir"; continue; }
+                }
+                if (names.Contains(low)) why[p.pid] = "name";
+            }
+            // Children started by the game (anti-cheat bootstrappers, the real exe after a pre-launcher…).
+            for (int pass = 0; pass < 6; pass++)
+            {
+                bool added = false;
+                foreach (var p in procs)
+                {
+                    if (why.ContainsKey(p.pid) || !why.ContainsKey(p.ppid)) continue;
+                    if (!p.probed) Probe(p);
+                    Proc parent;
+                    if (byPid.TryGetValue(p.ppid, out parent) && p.start > 0 && parent.start > 0 && p.start < parent.start) continue; // pid reused
+                    if (p.start > 0 && since > 0 && p.start < since - 10000) continue;
+                    string low = p.name.ToLowerInvariant();
+                    if (low == "conhost.exe" || low == "werfault.exe") continue;
+                    why[p.pid] = "child";
+                    added = true;
+                }
+                if (!added) break;
+            }
+
+            IntPtr fg = GetForegroundWindow();
+            uint fgPid;
+            GetWindowThreadProcessId(fg, out fgPid);
+            var wins = new List<object>();
+            EnumWindows(delegate (IntPtr h, IntPtr l)
+            {
+                if (!IsWindowVisible(h)) return true;
+                uint pid;
+                GetWindowThreadProcessId(h, out pid);
+                Proc p;
+                if (!byPid.TryGetValue(pid, out p)) return true;
+                string owner = why.ContainsKey(pid) ? "game" : stores.Contains(p.name.ToLowerInvariant()) ? "store" : h == fg ? "fg" : null;
+                if (owner == null) return true;
+                int cloaked;
+                if (DwmGetWindowAttribute(h, 14, out cloaked, 4) == 0 && cloaked != 0) return true;
+                int ex = GetWindowLong(h, -20);
+                if ((ex & 0x80) != 0 && h != fg) return true; // tool windows (tray helpers, tooltips)
+                bool min = IsIconic(h);
+                RECT r;
+                if (!GetWindowRect(h, out r)) return true;
+                int w = r.right - r.left, ht = r.bottom - r.top;
+                if (!min && (w < 120 || ht < 80)) return true;
+                var mi = new MONITORINFO();
+                mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
+                int mw = 0, mh = 0;
+                if (GetMonitorInfo(MonitorFromWindow(h, 2), ref mi)) { mw = mi.rcMonitor.right - mi.rcMonitor.left; mh = mi.rcMonitor.bottom - mi.rcMonitor.top; }
+                // visible part of the window on its monitor, as a share of the monitor
+                double cover = 0;
+                if (!min && mw > 0 && mh > 0)
+                {
+                    int ix = Math.Max(0, Math.Min(r.right, mi.rcMonitor.right) - Math.Max(r.left, mi.rcMonitor.left));
+                    int iy = Math.Max(0, Math.Min(r.bottom, mi.rcMonitor.bottom) - Math.Max(r.top, mi.rcMonitor.top));
+                    cover = Math.Round((double)ix * iy / ((double)mw * mh), 3);
+                }
+                var t = new StringBuilder(256); GetWindowText(h, t, 256);
+                var c = new StringBuilder(128); GetClassName(h, c, 128);
+                var e = new Dictionary<string, object>();
+                e["hwnd"] = h.ToInt64(); e["pid"] = pid; e["proc"] = p.name; e["owner"] = owner;
+                e["title"] = t.ToString(); e["cls"] = c.ToString();
+                e["w"] = min ? 0 : w; e["h"] = min ? 0 : ht; e["mw"] = mw; e["mh"] = mh; e["cover"] = cover;
+                e["fg"] = h == fg; e["min"] = min; e["owned"] = GetWindow(h, 4) != IntPtr.Zero;
+                wins.Add(e);
+                return true;
+            }, IntPtr.Zero);
+
+            var outProcs = new List<object>();
+            foreach (var kv in why) outProcs.Add(ProcJson(byPid[kv.Key], kv.Value));
+            var res = new Dictionary<string, object>();
+            res["procs"] = outProcs;
+            res["wins"] = wins;
+            Proc fp;
+            if (fg != IntPtr.Zero && byPid.TryGetValue(fgPid, out fp))
+            {
+                if (!fp.probed) Probe(fp);
+                var f = ProcJson(fp, why.ContainsKey(fgPid) ? why[fgPid] : "fg");
+                f["hwnd"] = fg.ToInt64();
+                res["fg"] = f;
+            }
+            res["now"] = (DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
+            return res;
+        }
+    }
+
     // ------------------------------------------------------------------ Keyboard (bridge to apps with global hotkeys, e.g. LookAtThis)
     public static class Keys
     {
@@ -1412,6 +1671,10 @@ namespace KickBack
         [DllImport("user32.dll")]
         static extern bool BringWindowToTop(IntPtr h);
         [DllImport("user32.dll")]
+        static extern bool IsIconic(IntPtr h);
+        [DllImport("user32.dll")]
+        static extern bool ShowWindow(IntPtr h, int cmd);
+        [DllImport("user32.dll")]
         static extern bool AttachThreadInput(uint a, uint b, bool attach);
         [DllImport("kernel32.dll")]
         static extern uint GetCurrentThreadId();
@@ -1423,6 +1686,7 @@ namespace KickBack
         public static object Force(long hwnd)
         {
             IntPtr h = new IntPtr(hwnd);
+            if (IsIconic(h)) ShowWindow(h, 9); // SW_RESTORE
             IntPtr fg = GetForegroundWindow();
             uint pid;
             uint fgThread = fg == IntPtr.Zero ? 0 : GetWindowThreadProcessId(fg, out pid);
@@ -1501,6 +1765,7 @@ namespace KickBack
                 case "proc.under": return Procs.Under((List<object>)Arg(args, "dirs"));
                 case "proc.windows": return Procs.Windows((List<object>)Arg(args, "dirs"));
                 case "screen.size": return ScreenSize();
+                case "game.scan": return Tracker.Scan(args);
                 case "pad.mouse": Pad.MouseMode = Convert.ToBoolean(Arg(args, "on")); return Pad.MouseMode;
                 case "pad.rumble": return Pad.Rumble(args.ContainsKey("ms") ? Convert.ToInt32(args["ms"]) : 120, args.ContainsKey("strength") ? Convert.ToDouble(args["strength"]) : 0.5);
                 case "power.sleep": return Power.Sleep();

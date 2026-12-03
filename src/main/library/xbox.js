@@ -25,6 +25,7 @@ foreach ($p in Get-AppxPackage) {
     square = $sv.Square480x480Logo
     splash = $sv.SplashScreenImage
     store = $sv.StoreLogo
+    exes = @($x.Game.ExecutableList.Executable | ForEach-Object { $_.Name })
   }
 }
 $out | ConvertTo-Json -Compress -Depth 3
@@ -60,6 +61,8 @@ async function scan() {
     name: g.name,
     launch: { type: 'appx', aumid: g.aumid },
     installDir: g.dir,
+    // the game's own exe names (MicrosoftGame.config); the running game is matched by its package anyway
+    exeNames: [].concat(g.exes || []).filter(Boolean).map((n) => path.win32.basename(String(n))),
     minutes: 0,
     lastPlayed: 0,
     art: {

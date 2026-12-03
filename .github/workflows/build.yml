@@ -44,6 +44,10 @@ jobs:
           $out = ('{"id":1,"cmd":"ping"}' | ./native/bin/KickBackHelper.exe) -join "`n"
           Write-Host $out
           if ($out -notmatch '"data":"pong"') { throw 'Helper neodpovedá' }
+          # the game tracker must see real processes (Toolhelp, package names, windows)
+          $scan = ('{"id":2,"cmd":"game.scan","args":{"dirs":["C:\\Windows"],"families":["Microsoft.WindowsCalculator_8wekyb3d8bbwe"],"names":[],"stores":["steam.exe"],"pids":[],"since":0}}' | ./native/bin/KickBackHelper.exe) -join "`n"
+          Write-Host ($scan.Substring(0, [Math]::Min(1500, $scan.Length)))
+          if ($scan -notmatch '"data":\{"procs":\[\{') { throw 'game.scan nevidí procesy' }
 
       - name: Release or just build?
         id: plan

@@ -13,7 +13,8 @@ const DEFAULTS = {
   overlayButton: 'guideHold',                 // 'guide' | 'guideHold' | 'combo'
   favorites: [],
   plays: {},                                   // gameId -> { last: ms, count }
-  hidden: []
+  hidden: [],
+  learned: {}                                  // gameId -> { dir, name } where the game really runs from
 };
 
 class Store {

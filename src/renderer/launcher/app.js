@@ -1053,7 +1053,7 @@ async function launch(id, sourceEl) {
 
   $('lName').textContent = g.name;
   $('lNote').textContent = '';
-  $('lActions').hidden = true;
+  renderLaunchActions(null);
   document.body.classList.remove('launch-loading', 'launch-ready');
   // the game's artwork fills the screen behind the card, sparks fly out of the tile
   const art = $('lArt');
@@ -1108,28 +1108,60 @@ async function launch(id, sourceEl) {
   } catch (e) { sounds.error(); notify(e.message, 'warn'); endLaunch(); }
 }
 
-// Phases from main: starting → loading (process is up) → ready (its real window is up) or stuck.
+// Phases from main (src/main/tracker.js): starting → loading → (splash) → ready, or stuck / quiet
+// with buttons. When a launcher or a store dialog wants a click, main hides this screen itself.
+const LAUNCH_TEXT = {
+  starting: 'Spúšťam…',
+  loading: 'Hra sa načítava…',
+  splash: 'Hra otvára svoje okno…',
+  quiet: 'Hra beží, ale zatiaľ neukázala okno',
+  stuck: 'Hra sa zatiaľ nespustila',
+  ready: 'Príjemnú zábavu'
+};
+const ACTION_LABEL = { show: 'Ukázať okno hry', wait: 'Čakať ďalej', retry: 'Skúsiť znova', back: 'Späť do menu' };
+
+function renderLaunchActions(actions, showLabel) {
+  const box = $('lActions');
+  box.innerHTML = '';
+  box.hidden = !actions || !actions.length;
+  if (box.hidden) return;
+  for (const id of actions) {
+    const b = document.createElement('button');
+    b.className = 'chip focusable';
+    b.dataset.act = id;
+    b.textContent = id === 'show' && showLabel ? showLabel : ACTION_LABEL[id] || id;
+    b.addEventListener('click', () => launchAction(id));
+    box.appendChild(b);
+  }
+  box.firstElementChild.focus({ preventScroll: true });
+}
+
+async function launchAction(id) {
+  if (id === 'back') { cancelLaunch(); return; }
+  sounds.select();
+  if (id === 'wait') { renderLaunchActions(null); setLaunchText('Čakám na hru…'); }
+  if (id === 'retry') { renderLaunchActions(null); setLaunchText('Skúšam to znova…'); }
+  try { await api.game.action(id); } catch (e) { sounds.error(); notify(e.message, 'warn'); }
+}
+
+function setLaunchText(t) { (S.swapStatus || ((x) => { $('lStatus').textContent = x; }))(t); }
+
 function onLaunchStatus(st) {
   if (!S.launching || !st) return;
-  const swap = S.swapStatus || ((t) => { $('lStatus').textContent = t; });
   if (st.note) $('lNote').textContent = st.note;
-  if (st.phase === 'starting') swap('Spúšťam…');
-  else if (st.phase === 'loading') {
-    document.body.classList.add('launch-loading');
-    $('lActions').hidden = true;
-    swap('Hra sa načítava…');
-  } else if (st.phase === 'stuck') {
-    swap('Hra sa zatiaľ nespustila');
-    $('lActions').hidden = false;
-    sounds.notify();
-    $('lWait').focus({ preventScroll: true });
-  } else if (st.phase === 'ready') {
-    $('lActions').hidden = true;
+  if (!LAUNCH_TEXT[st.phase]) return;
+  document.body.classList.toggle('launch-loading', st.phase !== 'starting' && st.phase !== 'stuck');
+  if (st.phase === 'ready') {
+    renderLaunchActions(null);
     document.body.classList.add('launch-ready');
-    swap('Príjemnú zábavu');
+    setLaunchText(LAUNCH_TEXT.ready);
     sounds.select();
     setTimeout(() => document.body.classList.add('launch-out'), 380);
+    return;
   }
+  setLaunchText(LAUNCH_TEXT[st.phase]);
+  renderLaunchActions(st.actions, st.showLabel);
+  if (st.phase === 'stuck' || st.phase === 'quiet') sounds.notify();
 }
 
 async function cancelLaunch() {
@@ -1363,8 +1395,6 @@ $('playBtn').addEventListener('click', () => {
   launch(S.sel, tile);
 });
 $('moreBtn').addEventListener('click', () => openQuick(S.sel));
-$('lWait').addEventListener('click', () => { $('lActions').hidden = true; S.swapStatus && S.swapStatus('Čakám na hru…'); });
-$('lBack').addEventListener('click', () => cancelLaunch());
 if (api.game.onStatus) api.game.onStatus(onLaunchStatus);
 $('searchBtn').addEventListener('click', () => openSearch('library'));
 $('np').addEventListener('click', openMusic);
