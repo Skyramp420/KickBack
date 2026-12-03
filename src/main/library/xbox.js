@@ -5,6 +5,9 @@ const fs = require('fs');
 
 const SCRIPT = `
 $ErrorActionPreference = 'SilentlyContinue'
+# Start menu names are the real, localized titles ("Death Stranding Director's Cut", not "DSDC")
+$start = @{}
+try { foreach ($a in Get-StartApps) { $start[$a.AppID] = $a.Name } } catch {}
 $out = @()
 foreach ($p in Get-AppxPackage) {
   if ($p.IsFramework -or $p.SignatureKind -eq 'System') { continue }
@@ -18,7 +21,10 @@ foreach ($p in Get-AppxPackage) {
   if (-not $appId) { continue }
   $sv = $x.Game.ShellVisuals
   $out += [pscustomobject]@{
-    name = if ($sv.DefaultDisplayName -and $sv.DefaultDisplayName -notlike 'ms-resource*') { $sv.DefaultDisplayName } else { $man.Package.Properties.DisplayName }
+    name = $null
+    startName = $start[$p.PackageFamilyName + '!' + $appId]
+    configName = if ($sv.DefaultDisplayName -and $sv.DefaultDisplayName -notlike 'ms-resource*') { $sv.DefaultDisplayName } else { $null }
+    manifestName = if ($man.Package.Properties.DisplayName -notlike 'ms-resource*') { $man.Package.Properties.DisplayName } else { $null }
     aumid = $p.PackageFamilyName + '!' + $appId
     family = $p.PackageFamilyName
     dir = $loc
@@ -52,9 +58,15 @@ function existing(dir, rel) {
   return fs.existsSync(p) ? p : undefined;
 }
 
+// The Start menu title wins; config / manifest names can be short codes ("DSDC").
+function pickName(g) {
+  const names = [g.startName, g.configName, g.manifestName].filter((n) => n && !/^ms-resource/i.test(n)).map((n) => String(n).trim());
+  return names[0] || null;
+}
+
 async function scan() {
   const raw = await run();
-  return raw.filter((g) => g && g.name && g.aumid).map((g) => ({
+  return raw.map((g) => ({ ...g, name: pickName(g) })).filter((g) => g && g.name && g.aumid).map((g) => ({
     id: 'xbox:' + g.family,
     source: 'xbox',
     sourceLabel: 'Xbox',
@@ -72,4 +84,4 @@ async function scan() {
   }));
 }
 
-module.exports = { scan };
+module.exports = { scan, _test: { pickName } };

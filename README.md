@@ -2,10 +2,11 @@
 
 Gauč režim pre Windows PC: konzolový launcher hier ovládaný gamepadom a ovládacie centrum namiesto Xbox Game Baru.
 
-## Čo vie (v0.7)
+## Čo vie (v0.8)
 
 - **Pocit ako na konzole:** focus ring, ktorý plynulo „pretečie“ medzi prvkami (pružinová fyzika s jemným prekmitom), jelly stlačenie, menu a panely, ktoré sa rozvinú priamo z dlaždice alebo karty, pružný indikátor sekcií a sklo so svetlom na hranách.
 - **Farby ako na PS5:** celé pozadie, lišty a karty sa jemne prefarbia podľa artworku vybranej hry.
+- **v0.8:** focus ring ako na PS5 (lesk obieha okraj), nové spustenie hry (dlaždica sa otvorí do artworku hry, potom prechod do čiernej), Spotify centrum s *Ďalej v poradí* a *Naposledy počúvané*, prepnutie hudby z mobilu na PC, obal albumu na domove aj v ovládacom centre, hľadanie hudby aj v ovládacom centre, skutočné názvy Xbox hier zo Štartu (namiesto skratiek ako „DSDC“), plynulý pohyb po dlaždiciach (veľké artworky sa jednorazovo zmenšia a čítajú sa vopred), čitateľnejšie Nastavenia a Knižnica.
 - **Spotify centrum:** na domove stlač kartu Spotify (A). Veľký prehrávač s obalom albumu, posunom v skladbe, náhodne/opakovať, hlasitosťou Spotify, tvojimi playlistmi a **vyhľadávaním hudby** (skladby, interpreti, playlisty) cez klávesnicu na obrazovke. V pozadí beží animácia, ktorá reaguje na hudbu, a vypne sa hneď, ako centrum zavrieš alebo okno nie je vidieť.
 - **Spustenie hry bez myši:** KickBack sleduje hru od kliknutia až po jej zatvorenie a sám rieši, čo sa deje medzi tým:
   - Hru pozná podľa priečinka, pri Xbox / Game Pass hrách podľa balíka (aj keď bežia z `C:\XboxGames`), podľa názvu exe a aj podľa procesov, ktoré hra sama spustí.

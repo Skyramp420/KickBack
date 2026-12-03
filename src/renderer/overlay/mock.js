@@ -21,7 +21,7 @@ export default {
       game: { name: 'Forza Horizon 5', startedAt: Date.now() - 72 * 60000, fg: { pid: 1, exe: 'ForzaHorizon5' } },
       micMuted: muted,
       battery: { wired: false, level: 2 },
-      media: { running: true, playing: true, artist: 'Daft Punk', title: 'Instant Crush' },
+      media: { running: true, playing: true, artist: 'Daft Punk', title: 'Instant Crush', image: cover(20) },
       spotify: { loggedIn: true, user: 'aurax' }
     }),
     onShow: noop, onHide: noop, onPad: noop
@@ -31,7 +31,7 @@ export default {
   media: { info: async () => ({ running: true, playing: true, artist: 'Daft Punk', title: 'Instant Crush' }), key: async () => true },
   mixer: { list: async () => ({ master: { volume: 0.62, muted: false }, apps }), setApp: async () => 1, master: async () => ({ volume: 0.62, muted: false }) },
   viz: { request: async () => true },
-  spotify: { player: async () => ({ title: 'Instant Crush', artists: 'Daft Punk', image: cover(20), isPlaying: true, progress: 90000, duration: 337000 }), playlists: async () => ['Chill večer', 'Gaming mix', 'Liked Songs', 'Drive', 'Lo-fi', 'Throwbacks', 'Synthwave', 'Focus'].map((n, i) => ({ id: String(i), uri: 'x', name: n, image: cover(i * 47) })), play: async () => true },
+  spotify: { search: async (q) => ({ tracks: [0,1,2,3].map((i) => ({ uri: 't'+i, name: q + ' ' + i, artists: 'Interpret', image: cover(i*50) })), artists: [{ uri: 'a', name: q, image: cover(90) }], playlists: [] }), player: async () => ({ title: 'Instant Crush', artists: 'Daft Punk', image: cover(20), isPlaying: true, progress: 90000, duration: 337000 }), playlists: async () => ['Chill večer', 'Gaming mix', 'Liked Songs', 'Drive', 'Lo-fi', 'Throwbacks', 'Synthwave', 'Focus'].map((n, i) => ({ id: String(i), uri: 'x', name: n, image: cover(i * 47) })), play: async () => true },
   clips: { status: async () => ({ installed: true, running: true, actions: { clip: true, record: true, short: true, mark: false }, hotkeys: { clip: 'Alt+F10', record: 'Alt+F9', short: 'Alt+F8', mark: '' } }), fire: async () => true },
   screenshot: async () => true,
   mouse: { set: async () => true },

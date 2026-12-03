@@ -109,6 +109,8 @@ function notify(text, icon = 'info') {
   setTimeout(() => { n.classList.add('out'); setTimeout(() => n.remove(), 360); }, 3800);
 }
 
+// Decoded images we keep a reference to, so the browser keeps them ready.
+const warm = new Map();
 // Try a list of image urls in order; resolve with the first that loads.
 function loadFirst(urls) {
   const list = urls.filter(Boolean);
@@ -117,7 +119,9 @@ function loadFirst(urls) {
       const u = list.shift();
       if (!u) return resolve(null);
       const img = new Image();
-      img.onload = () => resolve(u);
+      img.decoding = 'async';
+      // decode off the main thread before anyone paints it (big artwork used to hitch the row)
+      img.onload = () => (img.decode ? img.decode().catch(() => {}) : Promise.resolve()).then(() => { warm.set(u, img); if (warm.size > 40) warm.delete(warm.keys().next().value); resolve(u); });
       img.onerror = next;
       img.src = u;
     };
@@ -231,7 +235,23 @@ function updateHero(g, instant = false) {
   $('heroTime').textContent = playtime(g.minutes);
   $('heroTimeWrap').hidden = !g.minutes;
   clearTimeout(heroTimer);
-  heroTimer = setTimeout(() => setBackground(g), instant ? 0 : 160);
+  heroTimer = setTimeout(() => {
+    setBackground(g);
+    // get the neighbours' artwork ready while you look, so the next move is instant
+    (window.requestIdleCallback || ((f) => setTimeout(f, 300)))(() => prefetchAround(g.id), { timeout: 900 });
+  }, instant ? 0 : 160);
+}
+
+function prefetchAround(id) {
+  const tiles = [...document.querySelectorAll('.row .tile[data-id]')];
+  const i = tiles.findIndex((t) => t.dataset.id === id);
+  if (i < 0) return;
+  for (const j of [i + 1, i - 1, i + 2]) {
+    const g = tiles[j] && byId(tiles[j].dataset.id);
+    if (!g || !g.art) continue;
+    loadFirst([g.art.hero, g.art.hero2, g.art.tile]).then((u) => { if (u) artTint(u, hue(g.name)); });
+    if (g.art.logo) loadFirst([g.art.logo]);
+  }
 }
 
 function showEmptyHero() {
@@ -258,12 +278,15 @@ function artTint(url, fallbackHue) {
   return new Promise((resolve) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
-    img.onload = () => {
+    img.onload = async () => {
       try {
+        // shrink while decoding, off the main thread: drawing the full 4K image here used to stall a frame
+        const small = window.createImageBitmap ? await createImageBitmap(img, { resizeWidth: 24, resizeHeight: 24, resizeQuality: 'low' }) : img;
         const c = document.createElement('canvas');
         c.width = c.height = 24;
         const x = c.getContext('2d', { willReadFrequently: true });
-        x.drawImage(img, 0, 0, 24, 24);
+        x.drawImage(small, 0, 0, 24, 24);
+        if (small.close) small.close();
         const d = x.getImageData(0, 0, 24, 24).data;
         let r = 0, g = 0, b = 0, w = 0;
         for (let i = 0; i < d.length; i += 4) {
@@ -335,7 +358,18 @@ async function pollMedia() {
   $('npArtist').textContent = t.artist;
   $('npState').textContent = m.playing ? 'Hrá' : 'Pozastavené';
   np.classList.toggle('paused', !m.playing);
+  // album cover from the Web API, fetched once per song
+  if (linked && api.spotify.player && npCover.title !== t.title) {
+    npCover.title = t.title;
+    api.spotify.player().then((p) => {
+      const art = np.querySelector('.np-art');
+      const img = p && p.image;
+      art.classList.toggle('has-img', !!img);
+      art.style.backgroundImage = img ? `url("${img}")` : '';
+    }).catch(() => { npCover.title = null; });
+  }
 }
+const npCover = { title: null };
 
 async function mediaToggle() {
   if (!api.media) return;
@@ -541,7 +575,7 @@ function closeSearch(keep) {
   sounds.close();
   if (forWhat === 'music') {
     $('musicHub').classList.remove('msearch');
-    if (!keep) { S.mquery = ''; loadShelf(); }
+    if (!keep) { S.mquery = ''; paintShelf(); }
     const first = $('mhStrip').querySelector('.mi');
     (first || $('mhSearchBtn')).focus({ preventScroll: true });
     return;
@@ -611,13 +645,18 @@ async function refreshMusic(first = false) {
   const hub = $('musicHub');
   hub.classList.toggle('paused', !playing);
   $('mhState').textContent = playing ? 'Hrá' : 'Pozastavené';
-  $('mhDevice').textContent = (st && st.device) || '';
+  const dev = $('mhDevice');
+  dev.hidden = !(st && st.device);
+  dev.textContent = st && st.device ? `na ${st.device}` : '';
+  // playing on the phone or a speaker: one press moves it to this PC
+  $('mhHere').hidden = !(st && st.deviceType && st.deviceType !== 'Computer');
   if (!prev || prev.title !== title) {
     for (const id of ['mhTitle', 'mhArtist']) replay($(id), 'swap', 700);
   }
   $('mhTitle').textContent = title;
   $('mhArtist').textContent = artist;
-  $('mhAlbum').textContent = (st && st.album) || '';
+  const album = (st && st.album) || '';
+  $('mhAlbum').textContent = album && album.toLowerCase() !== String(title).toLowerCase() ? album : '';
   $('mhShuffle').classList.toggle('on', !!(st && st.shuffle));
   const rep = $('mhRepeat');
   rep.classList.toggle('on', !!(st && st.repeat && st.repeat !== 'off'));
@@ -627,6 +666,10 @@ async function refreshMusic(first = false) {
     const art = $('mhArt');
     art.classList.toggle('has-img', !!img);
     art.style.backgroundImage = img ? `url("${img}")` : '';
+    if (!first && prev && prev.title !== title) art.animate([{ transform: 'scale(.94)', opacity: .4 }, { transform: 'scale(1)', opacity: 1 }], { duration: 520, easing: 'cubic-bezier(.32,1.25,.5,1)' });
+    // the cover, huge and blurred, is the backdrop (cheap: it never changes between songs)
+    $('mhBackdrop').style.backgroundImage = img ? `url("${img}")` : '';
+    if (!first && prev && prev.title !== title && S.spotify && S.spotify.loggedIn) loadQueueSoon();
     artTint(img, 140).then((rgb) => {
       hub.style.setProperty('--mr', rgb[0]); hub.style.setProperty('--mg', rgb[1]); hub.style.setProperty('--mb', rgb[2]);
       if (MH.viz) MH.viz.setColors(img ? rgb : [30, 215, 96]);
@@ -690,70 +733,133 @@ function volAdjust(d) {
   MH.volTimer = setTimeout(() => api.mixer.setApp(MH.vol.name, { volume: MH.vol.v }).catch((e) => notify(e.message, 'warn')), 70);
 }
 
-function renderShelf(title, items, note) {
-  $('mhShelfTitle').textContent = title;
-  const strip = $('mhStrip');
-  strip.innerHTML = '';
-  if (note) {
-    const p = document.createElement('p');
-    p.className = 'mh-note';
-    p.textContent = note;
-    strip.appendChild(p);
+// The item in a row closest (horizontally) to where you come from.
+function nearestIn(row, from) {
+  const fx = from.getBoundingClientRect();
+  const cx = fx.left + fx.width / 2;
+  let best = null, bd = Infinity;
+  for (const el of row.querySelectorAll('.mi')) {
+    const r = el.getBoundingClientRect();
+    const d = Math.abs(r.left + r.width / 2 - cx);
+    if (d < bd) { bd = d; best = el; }
+  }
+  return best;
+}
+
+// The shelf under the player: a few rows (next up, your playlists, recently played, search results).
+function musicItem(it, i, rowItems) {
+  const b = document.createElement('button');
+  b.className = 'mi focusable' + (it.round ? ' round' : '');
+  b.style.setProperty('--i', Math.min(i, 14));
+  b.innerHTML = '<span class="mi-cover"></span><b></b><small></small>';
+  const cover = b.querySelector('.mi-cover');
+  if (it.image) cover.style.backgroundImage = `url("${it.image}")`;
+  else cover.textContent = (it.name || '?').slice(0, 1).toUpperCase();
+  b.querySelector('b').textContent = it.name;
+  b.querySelector('small').textContent = it.sub || '';
+  b.addEventListener('focus', () => { sounds.move(); b.scrollIntoView({ inline: 'nearest', block: 'nearest' }); });
+  b.addEventListener('click', async () => {
+    try {
+      // from the queue: play from that song on, keeping the rest of the queue after it
+      await api.spotify.play(it.queue ? rowItems.slice(i).map((x) => x.uri) : it.uri);
+      sounds.select();
+      notify(`Hrá ${it.name}`, 'music');
+      setTimeout(() => { refreshMusic(); loadQueueSoon(); }, 900);
+    } catch (e) { sounds.error(); notify(e.message, 'warn'); }
+  });
+  return b;
+}
+
+function renderShelf(rows) {
+  const shelf = $('mhStrip');
+  const keep = document.activeElement && document.activeElement.closest('#mhStrip') ? document.activeElement.closest('.mh-row') : null;
+  const keepKey = keep && keep.dataset.key;
+  shelf.innerHTML = '';
+  for (const row of rows) {
+    const sec = document.createElement('section');
+    sec.className = 'mh-row';
+    sec.dataset.key = row.key;
+    const h = document.createElement('h3');
+    h.textContent = row.title;
+    sec.appendChild(h);
+    const strip = document.createElement('div');
+    strip.className = 'mh-strip';
+    if (row.note) {
+      const p = document.createElement('p');
+      p.className = 'mh-note';
+      p.textContent = row.note;
+      strip.appendChild(p);
+    } else row.items.forEach((it, i) => strip.appendChild(musicItem(it, i, row.items)));
+    sec.appendChild(strip);
+    shelf.appendChild(sec);
+  }
+  if (keepKey) { const again = shelf.querySelector(`.mh-row[data-key="${keepKey}"] .mi`); if (again) again.focus({ preventScroll: true }); }
+}
+
+const MUSIC_ROWS = { queue: null, playlists: null, recent: null };
+function paintShelf() {
+  if (S.mquery) return;
+  if (!(S.spotify && S.spotify.loggedIn)) {
+    renderShelf([{ key: 'info', title: 'Playlisty a hľadanie', note: 'Prepoj Spotify v Nastaveniach (Premium) a uvidíš tu ďalšie skladby v poradí, svoje playlisty aj hľadanie hudby. Prehrávanie a hlasitosť fungujú aj bez toho.' }]);
     return;
   }
-  items.forEach((it, i) => {
-    const b = document.createElement('button');
-    b.className = 'mi focusable' + (it.round ? ' round' : '');
-    b.style.setProperty('--i', Math.min(i, 20));
-    b.innerHTML = '<span class="mi-cover"></span><b></b><small></small>';
-    const cover = b.querySelector('.mi-cover');
-    if (it.image) cover.style.backgroundImage = `url("${it.image}")`;
-    else cover.textContent = (it.name || '?').slice(0, 1).toUpperCase();
-    b.querySelector('b').textContent = it.name;
-    b.querySelector('small').textContent = it.sub || '';
-    b.addEventListener('focus', () => { sounds.move(); b.scrollIntoView({ inline: 'nearest', block: 'nearest' }); });
-    b.addEventListener('click', async () => {
-      try {
-        await api.spotify.play(it.uri);
-        sounds.select();
-        notify(`Hrá ${it.name}`, 'music');
-        setTimeout(() => refreshMusic(), 900);
-      } catch (e) { sounds.error(); notify(e.message, 'warn'); }
-    });
-    strip.appendChild(b);
-  });
+  const rows = [];
+  const q = MUSIC_ROWS.queue;
+  if (q && q.items && q.items.length) rows.push({ key: 'queue', title: 'Ďalej v poradí', items: q.items.map((t) => ({ ...t, sub: t.artists, queue: true })) });
+  const pl = MUSIC_ROWS.playlists;
+  if (pl) rows.push(pl.error ? { key: 'pl', title: 'Tvoje playlisty', note: pl.error }
+    : pl.items.length ? { key: 'pl', title: 'Tvoje playlisty', items: pl.items.map((p) => ({ uri: p.uri, name: p.name, image: p.image, sub: p.count ? `${p.count} skladieb` : 'Playlist' })) }
+    : { key: 'pl', title: 'Tvoje playlisty', note: 'Nemáš žiadne playlisty.' });
+  else rows.push({ key: 'pl', title: 'Tvoje playlisty', note: 'Načítavam…' });
+  // when the queue is empty, recently played fills the first row
+  const rc = MUSIC_ROWS.recent;
+  if ((!q || !q.items || !q.items.length) && rc && rc.items && rc.items.length) rows.unshift({ key: 'recent', title: 'Naposledy počúvané', items: rc.items.map((t) => ({ ...t, sub: t.artists })) });
+  if (S.spotify.relink) rows.push({ key: 'relink', title: 'Nové funkcie', note: 'Na zobrazenie poradia a naposledy počúvaných prepoj Spotify znova v Nastaveniach.' });
+  renderShelf(rows.slice(0, 2));
 }
 
 async function loadShelf() {
-  if (!(S.spotify && S.spotify.loggedIn)) {
-    renderShelf('Playlisty a hľadanie', [], 'Prepoj Spotify v Nastaveniach (Premium) a uvidíš tu svoje playlisty aj hľadanie hudby. Prehrávanie a hlasitosť fungujú aj bez toho.');
-    return;
+  paintShelf();
+  if (!(S.spotify && S.spotify.loggedIn)) return;
+  const jobs = [];
+  if (!MUSIC_ROWS.playlists || MUSIC_ROWS.playlists.error) {
+    jobs.push(api.spotify.playlists().then((items) => { MUSIC_ROWS.playlists = { items }; }, (e) => { MUSIC_ROWS.playlists = { error: e.message }; }));
   }
-  if (!MH.playlists) {
-    renderShelf('Tvoje playlisty', [], 'Načítavam playlisty…');
-    try { MH.playlists = await api.spotify.playlists(); } catch (e) { renderShelf('Tvoje playlisty', [], e.message); return; }
-  }
-  if (S.mquery) return;
-  renderShelf('Tvoje playlisty', MH.playlists.map((p) => ({ uri: p.uri, name: p.name, image: p.image, sub: p.count ? `${p.count} skladieb` : 'Playlist' })),
-    MH.playlists.length ? null : 'Nemáš žiadne playlisty.');
+  jobs.push(loadQueue());
+  if (!MUSIC_ROWS.recent && api.spotify.recent) jobs.push(api.spotify.recent().then((items) => { MUSIC_ROWS.recent = { items }; }, () => { MUSIC_ROWS.recent = { items: [] }; }));
+  await Promise.all(jobs);
+  if (S.modal === 'music' || S.modal === 'osk') paintShelf();
+}
+
+async function loadQueue() {
+  if (!api.spotify.queue) return;
+  try { MUSIC_ROWS.queue = { items: await api.spotify.queue() }; } catch { MUSIC_ROWS.queue = { items: [] }; }
+}
+function loadQueueSoon() {
+  clearTimeout(MH.queueTimer);
+  MH.queueTimer = setTimeout(async () => { await loadQueue(); if (S.modal === 'music') paintShelf(); }, 700);
 }
 
 function musicSearchSoon(q) {
   clearTimeout(MH.searchTimer);
   $('oskCount').textContent = q.trim() ? 'Hľadám…' : '';
-  if (!q.trim()) { loadShelf(); return; }
+  if (!q.trim()) { paintShelf(); return; }
   MH.searchTimer = setTimeout(async () => {
     const token = ++MH.searchToken;
     try {
       const r = await api.spotify.search(q);
       if (token !== MH.searchToken) return;
-      const items = [
-        ...r.tracks.map((t) => ({ uri: t.uri, name: t.name, image: t.image, sub: t.artists })),
+      const tracks = r.tracks.map((t) => ({ uri: t.uri, name: t.name, image: t.image, sub: t.artists }));
+      const other = [
         ...r.artists.map((a) => ({ uri: a.uri, name: a.name, image: a.image, sub: 'Interpret', round: true })),
         ...r.playlists.map((p) => ({ uri: p.uri, name: p.name, image: p.image, sub: 'Playlist' }))
       ];
-      $('oskCount').textContent = `${items.length} výsledkov`;
-      renderShelf(`Výsledky pre „${q.trim()}“`, items, items.length ? null : 'Nič sa nenašlo.');
+      const n = tracks.length + other.length;
+      $('oskCount').textContent = `${n} výsledkov`;
+      const rows = [];
+      if (tracks.length) rows.push({ key: 's-tracks', title: `Skladby · „${q.trim()}“`, items: tracks });
+      if (other.length) rows.push({ key: 's-other', title: 'Interpreti a playlisty', items: other });
+      renderShelf(rows.length ? rows : [{ key: 's-none', title: `„${q.trim()}“`, note: 'Nič sa nenašlo.' }]);
     } catch (e) { $('oskCount').textContent = ''; notify(e.message, 'warn'); }
   }, 380);
 }
@@ -877,8 +983,8 @@ function renderSettings() {
   const sp = S.spotify || {};
   if (document.activeElement !== $('spClient')) $('spClient').value = sp.clientId || '';
   if (sp.redirect) $('spRedirect').textContent = sp.redirect;
-  $('spLoginLabel').textContent = sp.loggedIn ? 'Odpojiť Spotify' : 'Prepojiť Spotify';
-  $('spState').textContent = sp.loggedIn ? `Prepojené${sp.user ? ' · ' + sp.user : ''}` : sp.clientId ? 'Neprepojené' : 'Najprv vlož Client ID';
+  $('spLoginLabel').textContent = sp.loggedIn ? (sp.relink ? 'Prepojiť Spotify znova' : 'Odpojiť Spotify') : 'Prepojiť Spotify';
+  $('spState').textContent = sp.loggedIn ? (sp.relink ? 'kvôli poradiu skladieb' : `Prepojené${sp.user ? ' · ' + sp.user : ''}`) : sp.clientId ? 'Neprepojené' : 'Najprv vlož Client ID';
   renderUpdate();
 }
 
@@ -924,12 +1030,12 @@ function wireSettings() {
   });
   $('spLogin').addEventListener('click', async () => {
     try {
-      if (S.spotify.loggedIn) { S.spotify = await api.spotify.logout(); notify('Spotify odpojený', 'music'); }
+      if (S.spotify.loggedIn && !S.spotify.relink) { S.spotify = await api.spotify.logout(); notify('Spotify odpojený', 'music'); }
       else {
         notify('Dokonči prihlásenie v prehliadači', 'music');
         $('spState').textContent = 'Čakám na prehliadač…';
         S.spotify = await api.spotify.login();
-        MH.playlists = null;
+        MUSIC_ROWS.playlists = null; MUSIC_ROWS.queue = null; MUSIC_ROWS.recent = null;
         notify(`Spotify prepojený${S.spotify.user ? ' · ' + S.spotify.user : ''}`, 'music');
       }
     } catch (e) { sounds.error(); notify(e.message, 'warn'); }
@@ -1007,6 +1113,7 @@ function setScreen(name, { focus = true } = {}) {
   if (S.screen !== name) sounds.open();
   if (S.modal === 'osk' && name !== 'library') closeSearch(true);
   S.screen = name;
+  document.body.dataset.screen = name;
   document.querySelectorAll('.screen').forEach((s) => {
     const on = s.dataset.screen === name;
     s.hidden = !on;
@@ -1044,53 +1151,52 @@ async function launch(id, sourceEl) {
 
   const h = hue(g.name);
   const stage = $('launch');
-  stage.style.setProperty('--hue', `hsl(${h} 85% 60%)`);
-  const lt = $('lTile');
-  lt.style.setProperty('--tint', `hsl(${h} 50% 34%)`);
-  lt.textContent = mono(g.name);
-  const srcImg = sourceEl && sourceEl.querySelector('img.ok');
-  if (srcImg) { lt.textContent = ''; const im = new Image(); im.src = srcImg.src; lt.appendChild(im); }
-
   $('lName').textContent = g.name;
   $('lNote').textContent = '';
   renderLaunchActions(null);
   document.body.classList.remove('launch-loading', 'launch-ready');
-  // the game's artwork fills the screen behind the card, sparks fly out of the tile
-  const art = $('lArt');
-  art.style.backgroundImage = '';
-  loadFirst([g.art && g.art.hero, g.art && g.art.hero2, g.art && g.art.tile]).then((u) => { if (u) art.style.backgroundImage = `url("${u}")`; });
-  const sparks = $('lParticles');
-  if (!sparks.childElementCount) {
-    for (let i = 0; i < 28; i++) {
-      const p = document.createElement('i');
-      p.style.setProperty('--a', `${(i * 137.5) % 360}deg`);
-      p.style.setProperty('--d', `${22 + (i % 5) * 6}rem`);
-      p.style.setProperty('--dl', `${-(i * 0.093).toFixed(2)}s`);
-      sparks.appendChild(p);
-    }
-  }
   const lText = stage.querySelector('.l-text');
   lText.classList.remove('has-logo');
   const lStatus = $('lStatus');
   lStatus.textContent = 'Spúšťam…';
-  loadFirst([g.art && g.art.logo]).then((u) => { if (u) { $('lLogo').src = u; lText.classList.add('has-logo'); } });
+  loadFirst([g.art && g.art.logo]).then((u) => { if (u && S.launching) { $('lLogo').src = u; lText.classList.add('has-logo'); } });
 
-  // FLIP: start exactly where the tile is, spring to the center.
+  // the tile's own picture, where the tile is…
+  const lt = $('lTile');
+  lt.style.setProperty('--tint', `hsl(${h} 50% 34%)`);
+  const srcImg = sourceEl && sourceEl.querySelector('img.ok');
+  lt.textContent = srcImg ? '' : mono(g.name);
+  lt.style.backgroundImage = srcImg ? `url("${srcImg.src}")` : '';
+  // …and the game's wide artwork, already decoded if you looked at the game on the home screen
+  const art = $('lArt');
+  const heroUrl = await Promise.race([loadFirst([g.art && g.art.hero, g.art && g.art.hero2]), new Promise((r) => setTimeout(() => r(null), 180))]);
+  art.classList.toggle('soft', !heroUrl);
+  art.style.backgroundImage = heroUrl ? `url("${heroUrl}")` : (srcImg ? `url("${srcImg.src}")` : '');
+  if (!heroUrl) loadFirst([g.art && g.art.hero, g.art && g.art.hero2]).then((u) => { if (u && S.launching) { art.classList.remove('soft'); art.style.backgroundImage = `url("${u}")`; } });
+
+  // The tile opens: the stage is clipped to the tile's rounded rectangle and grows to full screen.
   const face = sourceEl && (sourceEl.querySelector('.face') || sourceEl);
   const from = face ? face.getBoundingClientRect() : null;
-  const center = stage.querySelector('.l-center');
-  lt.style.transition = 'none';
-  if (from && from.width) {
-    const to = center.getBoundingClientRect();
-    const dx = from.left + from.width / 2 - (to.left + to.width / 2);
-    const dy = from.top + from.height / 2 - (to.top + to.height / 2);
-    lt.style.transform = `translate(${dx}px, ${dy}px) scale(${from.width / to.width}, ${from.height / to.height})`;
-  } else lt.style.transform = 'scale(.6)';
+  const W = innerWidth, H = innerHeight;
+  const r = from && from.width ? from : { left: W / 2 - 120, top: H / 2 - 120, width: 240, height: 240, right: W / 2 + 120, bottom: H / 2 + 120 };
+  const radius = face ? parseFloat(getComputedStyle(face).borderTopLeftRadius) || 24 : 24;
+  Object.assign(lt.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', borderRadius: radius + 'px' });
   document.body.classList.remove('returning', 'launch-out', 'idle');
   document.body.classList.add('launching');
-  void lt.offsetWidth;
-  lt.style.transition = 'transform .9s cubic-bezier(.32, 1.18, .45, 1)';
-  lt.style.transform = 'none';
+  const ease = 'cubic-bezier(.22, .9, .24, 1)';
+  const reduced = document.body.classList.contains('reduce-motion');
+  $('lStage').animate([
+    { clipPath: `inset(${r.top}px ${W - r.right}px ${H - r.bottom}px ${r.left}px round ${radius}px)` },
+    { clipPath: 'inset(0px 0px 0px 0px round 0px)' }
+  ], { duration: reduced ? 1 : 820, easing: ease, fill: 'both' });
+  // the tile picture grows with the opening and dissolves into the artwork
+  const sx = W / r.width, sy = H / r.height, s = Math.max(sx, sy);
+  const dx = W / 2 - (r.left + r.width / 2), dy = H / 2 - (r.top + r.height / 2);
+  lt.animate([
+    { transform: 'none', opacity: 1 },
+    { transform: `translate(${dx * 0.55}px, ${dy * 0.55}px) scale(${1 + (s - 1) * 0.45})`, opacity: 0.9, offset: 0.45 },
+    { transform: `translate(${dx}px, ${dy}px) scale(${s})`, opacity: 0 }
+  ], { duration: reduced ? 1 : 900, easing: ease, fill: 'both' });
 
   const swapStatus = (text) => {
     lStatus.classList.remove('swap');
@@ -1139,8 +1245,8 @@ function renderLaunchActions(actions, showLabel) {
 async function launchAction(id) {
   if (id === 'back') { cancelLaunch(); return; }
   sounds.select();
-  if (id === 'wait') { renderLaunchActions(null); setLaunchText('Čakám na hru…'); }
-  if (id === 'retry') { renderLaunchActions(null); setLaunchText('Skúšam to znova…'); }
+  if (id === 'wait') { renderLaunchActions(null); setLaunchText('Čakám na hru…'); document.body.classList.remove('launch-wait'); }
+  if (id === 'retry') { renderLaunchActions(null); setLaunchText('Skúšam to znova…'); document.body.classList.remove('launch-wait'); }
   try { await api.game.action(id); } catch (e) { sounds.error(); notify(e.message, 'warn'); }
 }
 
@@ -1161,6 +1267,7 @@ function onLaunchStatus(st) {
   }
   setLaunchText(LAUNCH_TEXT[st.phase]);
   renderLaunchActions(st.actions, st.showLabel);
+  document.body.classList.toggle('launch-wait', !!(st.actions && st.actions.length));
   if (st.phase === 'stuck' || st.phase === 'quiet') sounds.notify();
 }
 
@@ -1175,7 +1282,7 @@ async function cancelLaunch() {
 function endLaunch() {
   launchTimers.forEach(clearTimeout);
   S.launching = false;
-  document.body.classList.remove('launching', 'launch-out', 'launch-loading', 'launch-ready');
+  document.body.classList.remove('launching', 'launch-out', 'launch-loading', 'launch-ready', 'launch-wait');
   document.body.classList.add('returning');
   setTimeout(() => document.body.classList.remove('returning'), 1000);
 }
@@ -1256,12 +1363,24 @@ function onAction(a) {
       if (a === 'down' && active && !active.closest('#mhStrip')) {
         // fall through the player first; from the last row jump to the shelf
         if (moveFocus('down', $('mhWrap'))) { sounds.move(); return; }
-        const first = strip.querySelector('.mi');
-        if (first) first.focus({ preventScroll: true });
+        const firstRow = [...strip.querySelectorAll('.mh-row')].find((r) => r.querySelector('.mi'));
+        if (firstRow) { nearestIn(firstRow, active).focus({ preventScroll: true }); sounds.move(); }
         return;
       }
-      if (a === 'up' && active && active.closest('#mhStrip')) { ($('mhVol').hidden ? back : $('mhVol')).focus({ preventScroll: true }); sounds.move(); return; }
-      if (moveFocus(a, active && active.closest('#mhStrip') ? strip : $('mhWrap'))) sounds.move();
+      const row = active && active.closest('.mh-row');
+      if (row && (a === 'left' || a === 'right')) { if (moveFocus(a, row)) sounds.move(); return; }
+      if (row && a === 'up') {
+        const prevRow = row.previousElementSibling;
+        const target = prevRow && prevRow.querySelector('.mi');
+        if (target) { nearestIn(prevRow, active).focus({ preventScroll: true }); sounds.move(); return; }
+        ($('mhVol').hidden ? back : $('mhVol')).focus({ preventScroll: true }); sounds.move(); return;
+      }
+      if (row && a === 'down') {
+        const nextRow = row.nextElementSibling;
+        if (nextRow && nextRow.querySelector('.mi')) { nearestIn(nextRow, active).focus({ preventScroll: true }); sounds.move(); }
+        return;
+      }
+      if (moveFocus(a, $('mhWrap'))) sounds.move();
       return;
     }
     if (a === 'ok' && active && active.classList.contains('focusable')) {
@@ -1415,6 +1534,10 @@ document.querySelectorAll('#musicHub .mc').forEach((b) => b.addEventListener('cl
   } catch (e) { sounds.error(); notify(e.message, 'warn'); }
 }));
 $('mhProg').addEventListener('click', () => musicKey('playpause', $('mhPlay')));
+$('mhHere').addEventListener('click', async () => {
+  try { const name = await api.spotify.transfer(); sounds.select(); notify(`Hudba hrá na ${name}`, 'music'); setTimeout(() => refreshMusic(), 800); }
+  catch (e) { sounds.error(); notify(e.message, 'warn'); }
+});
 $('sortBtn').addEventListener('click', () => onAction('menu'));
 $('qmScrim').addEventListener('click', (e) => { if (e.target === $('qmScrim')) closeQuick(); });
 document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => setScreen(t.dataset.screen)));

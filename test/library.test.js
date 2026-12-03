@@ -73,3 +73,9 @@ test('steam: owner account of a game from loginusers.vdf', async () => {
   const games = await steam.scan();
   assert.deepStrictEqual(games[0].steamOwner, { id: '76561198000000002', name: 'Aurax Alt', account: 'aurax_alt' });
 });
+
+test('Xbox names: the Start menu title wins over short codes', () => {
+  const { _test } = require('../src/main/library/xbox');
+  assert.strictEqual(_test.pickName({ startName: "DEATH STRANDING DIRECTOR'S CUT", configName: 'DSDC', manifestName: 'DSDC' }), "DEATH STRANDING DIRECTOR'S CUT");
+  assert.strictEqual(_test.pickName({ startName: null, configName: 'ms-resource:x', manifestName: 'Pacific Drive' }), 'Pacific Drive');
+});

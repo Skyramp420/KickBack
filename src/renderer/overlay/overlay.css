@@ -196,3 +196,20 @@ body.pill .pill { opacity: 1; transform: translate(-50%, 0); }
 .vhud .vt { flex: 1; height: .45rem; border-radius: .3rem; background: rgba(255,255,255,.14); overflow: hidden; }
 .vhud .vt u { display: block; height: 100%; background: var(--text); border-radius: inherit; transition: width .3s var(--spring); }
 .vhud b { width: 3.2rem; text-align: right; font: 600 1rem/1 var(--tc); }
+
+/* album cover on the mini player and in the music panel */
+.m-art.has-img { background-size: cover !important; background-position: center !important; }
+.m-art.has-img svg { display: none; }
+.m-art.has-img .eq { position: absolute; right: .25rem; bottom: .25rem; padding: .12rem .18rem; border-radius: .3rem; background: rgba(0,0,0,.55); }
+.m-art.has-img .eq i { background: #1ed760; }
+/* music search inside the panel */
+.panel.searching .p-body { gap: 1.1rem; }
+.panel .kb-keys { align-items: flex-start; }
+.pl-strip.results { min-height: 13.5rem; }
+.pl small { font-size: .78rem; color: var(--faint); margin-top: -.35rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl.round .pl-cover { border-radius: 50%; }
+.panel.searching .kb-key { height: 2.6rem; }
+.panel.searching .kb-field { height: 2.8rem; }
+.pl-strip.results { min-height: 11rem; }
+.pl-strip.results .pl { width: 7.6rem; }
+.pl-strip.results .pl .pl-cover { width: 7.6rem; height: 7.6rem; }

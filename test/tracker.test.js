@@ -184,3 +184,32 @@ test('process with no window for a long time → quiet, with a way to show it', 
   assert.ok(quiet && quiet[0] >= 76000);
   assert.deepStrictEqual(quiet[1].actions, ['wait', 'back']);
 });
+
+// Real log, Pacific Drive (Game Pass), 3 Dec 2026: Gaming Services showed the splash, the game never came.
+test('Xbox Gaming Services splash is not the game (real Pacific Drive log)', () => {
+  const PD = { id: 'xbox:KeplerInteractive.PacificDrive_ymj30pw7xe604', source: 'xbox', name: 'Pacific Drive',
+    installDir: 'C:\\Program Files\\WindowsApps\\KeplerInteractive.PacificDrive_1.15.1.0_x64__ymj30pw7xe604', exeNames: ['PenDriverPro-WinGDK-Shipping.exe'] };
+  const s = new GameSession(PD, { now: 0, learned: { dir: 'C:\\Program Files\\WindowsApps\\Microsoft.GamingServices_39.118.30001.0_x64__8wekyb3d8bbwe\\GamingServicesUI', name: 'gamingservicesui.exe' } });
+  assert.ok(!s.fp.dirs.some((d) => /GamingServices/.test(d)), 'a wrongly learned helper folder is ignored');
+  const glh = proc({ pid: 26020, name: 'gamelaunchhelper.exe', why: 'pkg' });
+  const gsu = proc({ pid: 32068, name: 'gamingservicesui.exe', why: 'child' });
+  const splash = win({ hwnd: 854118, pid: 32068, proc: 'gamingservicesui.exe', w: 1296, h: 729, mw: 2560, mh: 1440, cover: 0.256, fg: true, title: 'PenDriverPro ' });
+  const evs = run(s, [
+    { at: 443, procs: [glh], wins: [] },
+    { at: 9239, procs: [glh, gsu], wins: [splash] },
+    { at: 22671, procs: [], wins: [] }
+  ], 40000);
+  const k = kinds(evs);
+  assert.ok(!k.includes('ready'), 'never ready on the splash: ' + k.join(','));
+  assert.ok(k.includes('ended'));
+  assert.strictEqual(evs.find(([, e]) => e.type === 'ended')[1].reason, 'closed');
+});
+
+test('a Gaming Services dialog with a title bar is a prompt', () => {
+  const s = new GameSession(FORZA, { now: 0 });
+  const glh = proc({ pid: 1, name: 'gamelaunchhelper.exe', why: 'pkg' });
+  const dlg = win({ hwnd: 3, pid: 2, proc: 'gamingservicesui.exe', w: 800, h: 500, cover: 0.05, cap: true, fg: true, title: 'Sign in' });
+  const evs = run(s, [{ at: 500, procs: [glh, proc({ pid: 2, name: 'gamingservicesui.exe', why: 'child' })], wins: [dlg] }], 7000);
+  const aside = evs.find(([, e]) => e.type === 'aside');
+  assert.ok(aside && aside[1].why === 'prompt');
+});

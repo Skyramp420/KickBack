@@ -2,6 +2,7 @@ import sounds from '../shared/sounds.js';
 import { createInput, moveFocus } from '../shared/input.js';
 import { focusRing, jelly, morphFrom, morphInto } from '../shared/motion.js';
 import { Visualizer } from '../shared/visualizer.js';
+import { createKeyboard } from '../shared/osk.js';
 
 const api = window.kb || (await import('./mock.js')).default;
 const $ = (id) => document.getElementById(id);
@@ -42,7 +43,8 @@ const I = {
   update: '<path d="M8 2.5v7.5M4.8 7l3.2 3.2L11.2 7M3 13h10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
   prev: '<path d="M4 3v10M13 3.5v9L6 8z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>',
   next: '<path d="M12 3v10M3 3.5v9L10 8z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>',
-  pause: '<rect x="4" y="3" width="2.6" height="10" rx=".8" fill="currentColor"/><rect x="9.4" y="3" width="2.6" height="10" rx=".8" fill="currentColor"/>'
+  pause: '<rect x="4" y="3" width="2.6" height="10" rx=".8" fill="currentColor"/><rect x="9.4" y="3" width="2.6" height="10" rx=".8" fill="currentColor"/>',
+  search: '<circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.5 10.5L14 14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>'
 };
 const svg = (n, cls = '') => `<svg class="${cls}" viewBox="0 0 16 16" aria-hidden="true">${I[n] || I.info}</svg>`;
 const NOTE_CLASS = { game: 'mint', update: 'accent', battery: 'warn', warn: 'warn', music: 'mint', clip: 'accent', camera: 'accent' };
@@ -231,6 +233,8 @@ async function openPanel(name) {
 
 function closePanel() {
   stopViz();
+  musicSearch = null;
+  $('panel').classList.remove('searching');
   const was = panel;
   const token = ++panelToken;
   panel = null;
@@ -308,9 +312,10 @@ function npRow() {
       <button class="mbtn focusable" data-key="prev" aria-label="Predošlá">${svg('prev')}</button>
       <button class="mbtn big focusable" data-key="playpause" aria-label="Prehrať alebo pozastaviť">${svg('pause', 'i-pause')}${svg('play', 'i-play')}</button>
       <button class="mbtn focusable" data-key="next" aria-label="Ďalšia">${svg('next')}</button>
+      ${ctx.spotify && ctx.spotify.loggedIn ? `<button class="mbtn focusable" data-key="search" aria-label="Hľadať hudbu">${svg('search')}</button>` : ''}
     </div>`;
   row.querySelectorAll('.mbtn').forEach((b) => {
-    b.addEventListener('click', () => mediaKey(b.dataset.key, b));
+    b.addEventListener('click', () => (b.dataset.key === 'search' ? openMusicSearch() : mediaKey(b.dataset.key, b)));
     b.addEventListener('focus', () => sounds.move());
   });
   return row;
@@ -323,6 +328,12 @@ function paintMedia(scope) {
   scope.querySelectorAll('.mArtist').forEach((e) => { e.textContent = t.artist; });
   scope.querySelectorAll('.mState').forEach((e) => { e.textContent = m && m.playing ? 'Hrá' : 'Pozastavené'; });
   scope.classList.toggle('paused-media', !(m && m.playing));
+  // album cover (Web API), when we have it
+  const img = (player && player.image) || (m && m.image) || null;
+  scope.querySelectorAll('.m-art').forEach((a) => {
+    a.classList.toggle('has-img', !!img);
+    a.style.backgroundImage = img ? `url("${img}")` : '';
+  });
 }
 
 // Visualizer + album art + progress, only while the music panel is on screen.
@@ -391,7 +402,76 @@ function paintProgress() {
   pr.querySelector('.mDur').textContent = fmt(player.duration);
 }
 
+// music search: keyboard on the left, results under it; A plays, B goes back to the player
+let musicSearch = null;
+function openMusicSearch() {
+  sounds.open();
+  const body = head('Hľadať hudbu', 'Skladby, interpreti a playlisty');
+  $('panel').classList.add('searching');
+  let timer = 0, token = 0;
+  const results = document.createElement('div');
+  results.className = 'pl-strip results';
+  const kb = createKeyboard({
+    placeholder: 'Čo chceš počúvať?',
+    onKey: () => sounds.type && sounds.type(),
+    onDone: () => { const f = results.querySelector('.pl'); if (f) f.focus({ preventScroll: true }); },
+    onInput: (q) => {
+      clearTimeout(timer);
+      kb.setCount(q.trim() ? 'Hľadám…' : '');
+      if (!q.trim()) { results.innerHTML = ''; return; }
+      timer = setTimeout(async () => {
+        const my = ++token;
+        try {
+          const r = await api.spotify.search(q);
+          if (my !== token || !musicSearch) return;
+          const items = [
+            ...r.tracks.map((t) => ({ uri: t.uri, name: t.name, sub: t.artists, image: t.image })),
+            ...r.artists.map((a) => ({ uri: a.uri, name: a.name, sub: 'Interpret', image: a.image, round: true })),
+            ...r.playlists.map((p) => ({ uri: p.uri, name: p.name, sub: 'Playlist', image: p.image }))
+          ];
+          kb.setCount(`${items.length} výsledkov`);
+          results.innerHTML = '';
+          if (!items.length) results.innerHTML = '<p class="p-note">Nič sa nenašlo.</p>';
+          items.forEach((it) => results.appendChild(musicTile(it)));
+        } catch (e) { kb.setCount(''); notify(e.message, 'warn'); }
+      }, 380);
+    }
+  });
+  body.append(kb.el, results);
+  musicSearch = kb;
+  kb.focus();
+}
+
+function closeMusicSearch() {
+  musicSearch = null;
+  $('panel').classList.remove('searching');
+  buildMusic().then(() => { const s = $('panel').querySelector('.mbtn[data-key="search"]'); if (s) s.focus({ preventScroll: true }); });
+}
+
+function musicTile(it) {
+  const b = document.createElement('button');
+  b.className = 'pl focusable' + (it.round ? ' round' : '');
+  b.innerHTML = '<span class="pl-cover"></span><b></b><small></small>';
+  b.querySelector('b').textContent = it.name;
+  b.querySelector('small').textContent = it.sub || '';
+  const cover = b.querySelector('.pl-cover');
+  if (it.image) cover.style.backgroundImage = `url("${it.image}")`;
+  else cover.textContent = (it.name || '?').slice(0, 1).toUpperCase();
+  b.addEventListener('focus', () => { sounds.move(); b.scrollIntoView({ inline: 'nearest', block: 'nearest' }); });
+  b.addEventListener('click', async () => {
+    try {
+      await api.spotify.play(it.uri);
+      sounds.select();
+      notify(`Hrá ${it.name}`, 'music');
+      setTimeout(refreshMedia, 900);
+    } catch (e) { sounds.error(); notify(e.message, 'warn'); }
+  });
+  return b;
+}
+
 async function buildMusic() {
+  musicSearch = null;
+  $('panel').classList.remove('searching');
   startViz();
   const body = head('Hudba', ctx.spotify && ctx.spotify.user ? `Spotify · ${ctx.spotify.user}` : 'Spotify');
   body.appendChild(npRow());
@@ -579,8 +659,15 @@ function renderMini() {
 }
 
 async function refreshMedia() {
+  const before = ctx.media;
   try { ctx.media = await api.media.info(); } catch { ctx.media = null; }
+  // new song: ask the Web API for its cover; same song: keep the one we have
+  if (ctx.media && before && before.title === ctx.media.title && before.image) ctx.media.image = before.image;
+  else if (ctx.media && ctx.media.running && ctx.spotify && ctx.spotify.loggedIn && api.spotify.player) {
+    try { const p = await api.spotify.player(); if (p && p.image && ctx.media) ctx.media.image = p.image; } catch { /* */ }
+  }
   renderMini();
+  if (panel === 'music' && !musicSearch) paintMedia($('panel'));
 }
 
 async function mediaKey(key, btn) {
@@ -653,6 +740,12 @@ function onAction(a) {
   const inPanel = active && $('panel').contains(active);
   const dirs = ['left', 'right', 'up', 'down'];
 
+  if (musicSearch && panel === 'music') {
+    if (a === 'back') { sounds.back(); closeMusicSearch(); return; }
+    if (a === 'x') { musicSearch.backspace(); sounds.move(); return; }
+    if (a === 'y') { musicSearch.space(); sounds.move(); return; }
+    if (a === 'menu') { const f = $('panel').querySelector('.results .pl'); if (f) f.focus({ preventScroll: true }); return; }
+  }
   if (a === 'back') {
     if (inPanel) { sounds.back(); card(panel).focus({ preventScroll: true }); return; }
     if (panel) { sounds.back(); closePanel(); return; }

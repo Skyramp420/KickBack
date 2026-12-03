@@ -10,7 +10,7 @@ const { Helper } = require('./src/main/helper');
 const { Store } = require('./src/main/store');
 const { Library } = require('./src/main/library');
 const { Spotify } = require('./src/main/spotify');
-const { GameSession, learnableDir } = require('./src/main/tracker');
+const { GameSession, learnableDir, NOT_GAMES } = require('./src/main/tracker');
 const steam = require('./src/main/library/steam');
 const stats = require('./src/main/stats');
 const updater = require('./src/main/updater');
@@ -39,16 +39,40 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const send = (win, ch, data) => { if (win && !win.isDestroyed()) win.webContents.send(ch, data); };
 
 // ---------------------------------------------------------------- helpers
-function artUrl(p) {
+// Big background art (heroes are often 3840×1240 PNGs of 5–10 MB) goes through kbimg://h/,
+// which shrinks it once to a 2560 px JPEG cached on disk, so moving across tiles never stutters.
+function artUrl(p, kind) {
   if (!p) return undefined;
+  if (kind === 'hero' || kind === 'hero2') return 'kbimg://h/' + encodeURIComponent(p);
   return /^https?:/i.test(p) ? p : 'kbimg://f/' + encodeURIComponent(p);
+}
+
+const HERO_W = 2560;
+const heroJobs = new Map();
+function heroCached(src) {
+  const dir = path.join(app.getPath('userData'), 'img-cache');
+  const file = path.join(dir, require('crypto').createHash('sha1').update(src + '|' + HERO_W).digest('hex') + '.jpg');
+  if (fs.existsSync(file)) return Promise.resolve(file);
+  if (heroJobs.has(file)) return heroJobs.get(file);
+  const job = (async () => {
+    const buf = /^https?:/i.test(src) ? Buffer.from(await (await net.fetch(src)).arrayBuffer()) : await fs.promises.readFile(src);
+    let img = nativeImage.createFromBuffer(buf);
+    if (img.isEmpty()) throw new Error('not an image');
+    const { width } = img.getSize();
+    if (width > HERO_W) img = img.resize({ width: HERO_W, quality: 'good' });
+    fs.mkdirSync(dir, { recursive: true });
+    await fs.promises.writeFile(file, img.toJPEG(88));
+    return file;
+  })().finally(() => heroJobs.delete(file));
+  heroJobs.set(file, job);
+  return job;
 }
 
 function forRenderer(games) {
   return games.map((g) => ({
     ...g,
     otherAccount: g.steamOwner && steamActive && g.steamOwner.id !== steamActive.id ? (g.steamOwner.name || 'iný účet') : null,
-    art: Object.fromEntries(Object.entries(g.art || {}).map(([k, v]) => [k, artUrl(v)]))
+    art: Object.fromEntries(Object.entries(g.art || {}).map(([k, v]) => [k, artUrl(v, k)]))
   }));
 }
 
@@ -187,7 +211,13 @@ async function overlayContext() {
     safe(helper.call('pad.battery', {}, 1500)),
     safe(helper.call('media.info', {}, 1500))
   ]);
-  return { game: currentGame, micMuted, battery, media, mouseMode, spotify: spotify.status() };
+  // album cover for the overlay's now playing (Web API; skipped quickly when it is slow)
+  const sp = spotify.status();
+  if (media && media.running && sp.loggedIn) {
+    const p = await Promise.race([spotify.player().catch(() => null), sleep(1200).then(() => null)]);
+    if (p && p.image) media.image = p.image;
+  }
+  return { game: currentGame, micMuted, battery, media, mouseMode, spotify: sp };
 }
 
 // ---------------------------------------------------------------- mouse mode
@@ -240,7 +270,7 @@ function openLaunchLog(g) {
     snap(snap) {
       const v = {
         procs: (snap.procs || []).map((p) => `${p.name}#${p.pid}:${p.why}${p.pkg ? ':' + p.pkg : ''}`).sort(),
-        wins: (snap.wins || []).map((w) => `${w.owner}|${w.proc}|${w.hwnd}|${w.min ? 'min' : `${w.w}x${w.h}@${w.cover}`}${w.fg ? '|fg' : ''}${w.owned ? '|owned' : ''}|${w.title}`).sort(),
+        wins: (snap.wins || []).map((w) => `${w.owner}|${w.proc}|${w.hwnd}|${w.min ? 'min' : `${w.w}x${w.h}@${w.cover}`}${w.fg ? '|fg' : ''}${w.owned ? '|owned' : ''}${w.cap ? '|cap' : ''}|${w.title}`).sort(),
         fg: snap.fg ? `${snap.fg.name}#${snap.fg.pid}` : null
       };
       const sig = JSON.stringify(v);
@@ -345,7 +375,7 @@ async function onSessionEvent(s, e) {
   if (e.type === 'ready') {
     if (currentGame && currentGame.id === g.id) { currentGame.fg = { pid: e.pid, hwnd: e.hwnd }; currentGame.seenAt = s.firstProcAt || Date.now(); }
     // remember where the game really lives (Game Pass games run from a different folder than they are registered in)
-    if (e.path && learnableDir(path.dirname(e.path))) {
+    if (e.path && learnableDir(path.dirname(e.path)) && !NOT_GAMES.has(path.basename(e.path).toLowerCase())) {
       const learned = { ...(store.get('learned') || {}) };
       const prev = learned[g.id] || {};
       if (prev.dir !== path.dirname(e.path)) { learned[g.id] = { dir: path.dirname(e.path), name: path.basename(e.path) }; store.set('learned', learned); }
@@ -560,12 +590,20 @@ function registerIpc() {
   h('spotify:repeat', (mode) => spotify.repeat(mode));
   h('spotify:seek', (ms) => spotify.seek(ms));
   h('spotify:search', (q) => spotify.search(q));
+  h('spotify:queue', () => spotify.queue());
+  h('spotify:recent', () => spotify.recent());
+  h('spotify:transfer', () => spotify.transfer());
 }
 
 // ---------------------------------------------------------------- lifecycle
 app.whenReady().then(async () => {
-  protocol.handle('kbimg', (req) => {
-    const p = decodeURIComponent(new URL(req.url).pathname.slice(1));
+  protocol.handle('kbimg', async (req) => {
+    const u = new URL(req.url);
+    const p = decodeURIComponent(u.pathname.slice(1));
+    if (u.host === 'h') {
+      try { return net.fetch(pathToFileURL(await heroCached(p)).toString()); }
+      catch { return net.fetch(/^https?:/i.test(p) ? p : pathToFileURL(p).toString()); }
+    }
     return net.fetch(pathToFileURL(p).toString());
   });
 

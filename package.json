@@ -1,7 +1,7 @@
 {
   "name": "kickback",
   "productName": "KickBack",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Gauč režim pre PC: konzolový launcher hier a ovládacie centrum namiesto Game Baru. Od WheresTheApp.",
   "main": "main.js",
   "author": "Alex (WheresTheApp)",

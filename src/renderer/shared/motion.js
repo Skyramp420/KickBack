@@ -24,7 +24,9 @@ export function focusRing({ pad = 5, targetOf } = {}) {
     if (!target || !target.isConnected) return null;
     const r = target.getBoundingClientRect();
     if (!r.width || !r.height) return null;
-    const radius = parseFloat(getComputedStyle(target).borderTopLeftRadius) || 0;
+    // "50%" (round buttons) means half the size, not 50 px
+    const raw = getComputedStyle(target).borderTopLeftRadius;
+    const radius = raw.endsWith('%') ? Math.min(r.width, r.height) * parseFloat(raw) / 100 : Math.min(parseFloat(raw) || 0, Math.min(r.width, r.height) / 2);
     return { x: r.left - pad, y: r.top - pad, w: r.width + pad * 2, h: r.height + pad * 2, r: radius + pad };
   }
 

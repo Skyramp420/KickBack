@@ -52,17 +52,19 @@ class Artwork {
     const key = this.getKey();
     for (const g of games) {
       const c = this.cache[g.id];
-      if (c) Object.assign(g.art, Object.fromEntries(Object.entries(c).filter(([, v]) => v)));
+      if (c) Object.assign(g.art, Object.fromEntries(Object.entries(c).filter(([k, v]) => v && k !== 'q')));
     }
     if (!key) return games;
-    const todo = games.filter((g) => !this.cache[g.id]);
+    // look again when an earlier lookup found nothing and the name has changed since (e.g. "DSDC" → real title)
+    const empty = (c) => !c.tile && !c.hero && !c.logo;
+    const todo = games.filter((g) => !this.cache[g.id] || (empty(this.cache[g.id]) && this.cache[g.id].q !== g.name));
     let changed = false;
     for (const g of todo) {
       try {
         const art = await this.lookup(g);
-        this.cache[g.id] = art;
+        this.cache[g.id] = { ...art, q: g.name };
         changed = true;
-        Object.assign(g.art, Object.fromEntries(Object.entries(art).filter(([, v]) => v)));
+        Object.assign(g.art, Object.fromEntries(Object.entries(art).filter(([k, v]) => v && k !== 'q')));
         if (onProgress) onProgress(g);
       } catch (e) {
         if (String(e.message).includes('401')) break; // bad key, stop hammering

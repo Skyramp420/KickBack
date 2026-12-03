@@ -124,11 +124,47 @@ body.reduce-motion *, body.reduce-motion *::before, body.reduce-motion *::after 
 .fring.on { opacity: 1; }
 .fring i {
   position: absolute; inset: 0; border-radius: inherit; display: block;
-  box-shadow: 0 0 0 .19rem rgba(255,255,255,.96), 0 0 1.4rem .1rem rgba(255,255,255,.28), inset 0 0 1.2rem rgba(255,255,255,.1);
-  animation: fring-glow 2.6s ease-in-out infinite;
+  box-shadow: 0 0 0 .17rem rgba(255,255,255,.92), 0 .4rem 1.6rem rgba(0,0,0,.35);
 }
-@keyframes fring-glow { 50% { box-shadow: 0 0 0 .19rem rgba(255,255,255,1), 0 0 2rem .25rem rgba(255,255,255,.4), inset 0 0 1.4rem rgba(255,255,255,.14); } }
+/* PS5-style: a soft halo that breathes, and a bright glint that keeps travelling around the edge */
+.fring i::before, .fring i::after { content: ''; position: absolute; border-radius: inherit; pointer-events: none; }
+.fring i::before {
+  inset: -.17rem; box-shadow: 0 0 1.6rem .2rem rgba(255,255,255,.32), 0 0 .6rem rgba(255,255,255,.4);
+  animation: fring-breathe 2.8s ease-in-out infinite;
+}
+.fring i::after {
+  inset: -.2rem; padding: .2rem;
+  background: conic-gradient(from var(--fra), transparent 0deg 250deg, rgba(255,255,255,.0) 262deg, rgba(255,255,255,.95) 300deg, rgba(190,220,255,.9) 318deg, transparent 345deg 360deg);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor; mask-composite: exclude;
+  filter: drop-shadow(0 0 .35rem rgba(255,255,255,.8));
+  animation: fring-sweep 3.4s linear infinite;
+}
+@property --fra { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+@keyframes fring-sweep { to { --fra: 360deg; } }
+@keyframes fring-breathe { 50% { opacity: .45; } }
+body.paused .fring i::before, body.paused .fring i::after, .reduce-motion .fring i::after { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) { .fring i::after { animation: none; opacity: 0; } }
 body.idle .fring, body.launching .fring, body.booting .fring, body.booted .fring { opacity: 0 !important; }
 
 /* soft morph-in for text that changes */
 @keyframes blurin { from { opacity: 0; filter: blur(.5rem); transform: translateY(.5rem) scale(.98); } }
+
+/* ---------------------------------------------------------------- on-screen keyboard (shared/osk.js) */
+.kb { display: flex; flex-direction: column; gap: .9rem; }
+.kb-field { display: flex; align-items: center; gap: .7rem; height: 3.2rem; padding: 0 1.1rem; border-radius: 1rem; background: rgba(255,255,255,.08); box-shadow: inset 0 0 0 1px rgba(255,255,255,.1); font-size: 1.2rem; font-weight: 560; }
+.kb-field svg { width: 1.2rem; height: 1.2rem; color: rgba(255,255,255,.6); flex: none; }
+.kb-value { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kb-value.ph { color: rgba(255,255,255,.45); }
+.kb-caret { width: .12rem; height: 1.5rem; margin-left: -.5rem; background: #fff; border-radius: .1rem; animation: kbcaret 1.05s steps(1) infinite; }
+@keyframes kbcaret { 50% { opacity: 0; } }
+.kb-count { margin-left: auto; font-style: normal; font-size: .9rem; color: rgba(255,255,255,.55); }
+.kb-keys { display: flex; flex-direction: column; gap: .45rem; align-items: center; }
+.kb-row { display: flex; gap: .45rem; }
+.kb-key { min-width: 3.4rem; height: 3rem; padding: 0 .8rem; border-radius: .75rem; background: rgba(255,255,255,.09); font: 600 1.15rem/1 var(--body); color: #fff; transition: transform .3s var(--spring), background .15s; }
+.kb-key:focus { background: rgba(255,255,255,.22); transform: scale(1.06); }
+.kb-key.wide { min-width: 7rem; font-size: .95rem; }
+.kb-key.space { min-width: 16rem; font-size: .95rem; }
+.kb-key.primary { background: var(--accent, #ff9f0a); color: #1d1d1f; }
+.kb-key.tap { animation: kbtap .18s ease-out; }
+@keyframes kbtap { 50% { transform: scale(.9); } }

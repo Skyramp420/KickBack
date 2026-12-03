@@ -18,6 +18,7 @@ const path = require('path');
 const STORES = {
   'steam.exe': 'Steam', 'steamwebhelper.exe': 'Steam',
   'xboxpcapp.exe': 'Xbox', 'xboxpcappft.exe': 'Xbox', 'xboxapp.exe': 'Xbox', 'gamingservicesui.exe': 'Xbox',
+  'xboxpctray.exe': 'Xbox', 'gamingservices.exe': 'Xbox', 'xboxidp.exe': 'Xbox',
   'microsoft.aad.brokerplugin.exe': 'Microsoft účet',
   'epicgameslauncher.exe': 'Epic', 'eadesktop.exe': 'EA app', 'ealauncher.exe': 'EA app',
   'ubisoftconnect.exe': 'Ubisoft Connect', 'upc.exe': 'Ubisoft Connect',
@@ -60,6 +61,8 @@ function fingerprint(g, learned) {
   if (g.exe) names.add(path.win32.basename(g.exe).toLowerCase());
   const families = [];
   if (g.source === 'xbox' && g.id.startsWith('xbox:')) families.push(g.id.slice(5));
+  // ignore a learned spot that is really a store / system helper (older versions could learn those)
+  if (learned && (NOT_GAMES.has(String(learned.name || '').toLowerCase()) || !learnableDir(learned.dir))) learned = null;
   if (learned) {
     if (learned.dir) add(learned.dir);
     if (learned.name) names.add(String(learned.name).toLowerCase());
@@ -75,6 +78,7 @@ function learnableDir(dir) {
   const parts = low.split('\\').filter(Boolean);
   if (parts.length < 3) return false;
   if (/^[a-z]:\\windows(\\|$)/.test(low)) return false;
+  if (low.includes('\\windowsapps\\')) return false; // packaged apps are matched by their package instead
   if (/\\(program files|program files \(x86\)|windowsapps|steamapps\\common|xboxgames|epic games)$/.test(low)) return false;
   return true;
 }
@@ -126,12 +130,15 @@ class GameSession {
     for (const w of wins) if (!this.seen.has(w.hwnd)) this.seen.set(w.hwnd, t);
     for (const h of [...this.seen.keys()]) if (!wins.some((w) => w.hwnd === h)) this.seen.delete(h);
     const age = (w) => t - (this.seen.get(w.hwnd) || t);
-    const game = wins.filter((w) => w.owner === 'game');
+    // Windows of store / system helpers that the game started (Xbox Gaming Services splash, sign-in…)
+    // are never the game: captioned ones are dialogs (prompts), borderless ones are splashes.
+    const helperWin = (w) => w.owner === 'game' && NOT_GAMES.has(String(w.proc).toLowerCase());
+    const game = wins.filter((w) => w.owner === 'game' && !helperWin(w));
+    const helperSplash = wins.filter((w) => helperWin(w) && !w.min && !w.cap);
     const shown = game.filter((w) => !w.min);
     const isMain = (w) => !w.min && !w.owned && (
       w.cover >= 0.55 ||
-      (w.cover >= 0.25 && w.w >= 1600 && w.h >= 850 && age(w) >= T.windowedStable) ||
-      (w.fg && w.cover >= 0.25 && w.w >= 1280 && age(w) >= T.windowedStable)
+      (w.cover >= 0.25 && w.w >= 1600 && w.h >= 850 && age(w) >= T.windowedStable)
     );
     let main = shown.filter(isMain).sort((a, b) => b.cover - a.cover)[0] || null;
     if (!main) {
@@ -139,8 +146,8 @@ class GameSession {
       const m = game.find((w) => w.min && !w.owned && age(w) >= T.minimizedStable);
       if (m && !shown.length) main = m;
     }
-    const aux = shown.filter((w) => w !== main).sort((a, b) => (b.w * b.h) - (a.w * a.h));
-    const prompts = wins.filter((w) => w.owner === 'store' && !w.min && !this.baseline.has(w.hwnd) && w.w >= 280 && w.h >= 140);
+    const aux = shown.filter((w) => w !== main).concat(helperSplash).sort((a, b) => (b.w * b.h) - (a.w * a.h));
+    const prompts = wins.filter((w) => (w.owner === 'store' || (helperWin(w) && w.cap)) && !w.min && !this.baseline.has(w.hwnd) && w.w >= 280 && w.h >= 140);
     const storeAny = wins.filter((w) => w.owner === 'store' && !w.min).sort((a, b) => (b.fg - a.fg) || ((b.w * b.h) - (a.w * a.h)))[0] || null;
     return { game, shown, main, aux, prompts, storeAny, age };
   }
@@ -189,7 +196,8 @@ class GameSession {
     // the game came and went before showing its real window (closed pre-launcher, crash)
     if (this.firstProcAt && !running && !c.prompts.length && t - this.lastProcAt >= T.goneLaunch) {
       this.mode = 'ended';
-      ev.push({ type: 'ended', minutes: 0, reason: 'closed' });
+      const ran = this.lastProcAt - this.firstProcAt;
+      ev.push({ type: 'ended', minutes: Math.round(ran / 60000), reason: ran > 60000 ? 'exit' : 'closed' });
       return ev;
     }
 
@@ -249,4 +257,4 @@ class GameSession {
   }
 }
 
-module.exports = { GameSession, fingerprint, learnableDir, STORES, T };
+module.exports = { GameSession, fingerprint, learnableDir, STORES, NOT_GAMES, T };

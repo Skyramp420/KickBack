@@ -7,7 +7,8 @@ const { shell } = require('electron');
 
 const PORT = 43821;
 const REDIRECT = `http://127.0.0.1:${PORT}/callback`;
-const SCOPES = 'playlist-read-private playlist-read-collaborative user-read-playback-state user-modify-playback-state';
+const SCOPES = 'playlist-read-private playlist-read-collaborative user-read-playback-state user-modify-playback-state user-read-currently-playing user-read-recently-played';
+const NEEDED = ['user-read-currently-playing', 'user-read-recently-played'];
 
 const b64url = (buf) => buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
@@ -22,7 +23,9 @@ class Spotify {
 
   status() {
     const c = this.cfg;
-    return { clientId: c.clientId || '', loggedIn: !!c.refreshToken, user: c.user || null, redirect: REDIRECT };
+    // tokens from older KickBack versions lack the scopes for the queue / recently played
+    const relink = !!c.refreshToken && !!c.scope && NEEDED.some((x) => !c.scope.split(' ').includes(x));
+    return { clientId: c.clientId || '', loggedIn: !!c.refreshToken, user: c.user || null, redirect: REDIRECT, relink: relink || (!!c.refreshToken && !c.scope) };
   }
 
   setClientId(id) {
@@ -95,7 +98,8 @@ class Spotify {
     this.save({
       accessToken: body.access_token,
       expiresAt: Date.now() + (body.expires_in - 60) * 1000,
-      refreshToken: body.refresh_token || this.cfg.refreshToken
+      refreshToken: body.refresh_token || this.cfg.refreshToken,
+      scope: body.scope || this.cfg.scope || ''
     });
     return body.access_token;
   }
@@ -107,17 +111,28 @@ class Spotify {
     return this.token({ grant_type: 'refresh_token', refresh_token: c.refreshToken });
   }
 
-  async api(path, { method = 'GET', body } = {}) {
+  async api(path, { method = 'GET', body } = {}, attempt = 0) {
     const res = await fetch('https://api.spotify.com/v1' + path, {
       method,
       headers: { Authorization: 'Bearer ' + (await this.access()), ...(body ? { 'Content-Type': 'application/json' } : {}) },
       body: body ? JSON.stringify(body) : undefined
     });
+    // Spotify answers 5xx / 429 now and then: wait a moment and try again (twice at most)
+    if ((res.status >= 500 || res.status === 429) && attempt < 2) {
+      const wait = Math.min(3000, (parseInt(res.headers.get('retry-after'), 10) || 0) * 1000 || 400 * (attempt + 1));
+      await new Promise((r) => setTimeout(r, wait));
+      return this.api(path, { method, body }, attempt + 1);
+    }
     if (res.status === 204) return null;
     const data = await res.json().catch(() => null);
     if (!res.ok) {
       const reason = data && data.error && (data.error.reason || data.error.message);
-      const err = new Error(reason === 'PREMIUM_REQUIRED' ? 'Ovládanie cez Spotify API vyžaduje Premium' : reason === 'NO_ACTIVE_DEVICE' ? 'Spotify nie je spustený' : (reason || 'Spotify chyba ' + res.status));
+      const msg = reason === 'PREMIUM_REQUIRED' ? 'Ovládanie cez Spotify API vyžaduje Premium'
+        : reason === 'NO_ACTIVE_DEVICE' ? 'Spotify nie je spustený'
+        : res.status === 401 || /scope/i.test(reason || '') ? 'Prepoj Spotify znova v Nastaveniach'
+        : res.status >= 500 ? 'Spotify teraz neodpovedá, skús to o chvíľu'
+        : (reason || 'Spotify chyba ' + res.status);
+      const err = new Error(msg);
       err.reason = reason;
       err.status = res.status;
       throw err;
@@ -126,7 +141,9 @@ class Spotify {
   }
 
   async playlists() {
-    const data = await this.api('/me/playlists?limit=50');
+    let data;
+    try { data = await this.api('/me/playlists?limit=50'); }
+    catch (e) { if (e.status >= 500) data = await this.api('/me/playlists?limit=20'); else throw e; }
     return (data.items || []).filter(Boolean).map((p) => ({
       id: p.id,
       uri: p.uri,
@@ -153,6 +170,8 @@ class Spotify {
       shuffle: !!p.shuffle_state,
       repeat: p.repeat_state || 'off',
       device: p.device ? p.device.name : '',
+      deviceType: p.device ? p.device.type : '',
+      volume: p.device && typeof p.device.volume_percent === 'number' ? p.device.volume_percent : null,
       fetchedAt: Date.now()
     };
   }
@@ -177,9 +196,38 @@ class Spotify {
     };
   }
 
-  // Play a playlist / album / artist (context) or a single track, preferring this PC's Spotify.
+  // Next up (Spotify's own queue).
+  async queue() {
+    const d = await this.api('/me/player/queue');
+    const img = (list) => (list && list.length ? list[list.length > 1 ? 1 : 0].url : null);
+    const seen = new Set();
+    return ((d && d.queue) || []).filter(Boolean).filter((t) => !seen.has(t.uri) && seen.add(t.uri)).slice(0, 12).map((t) => ({
+      uri: t.uri, name: t.name, artists: (t.artists || []).map((a) => a.name).join(', ') || (t.show && t.show.name) || '',
+      image: img((t.album && t.album.images) || t.images)
+    }));
+  }
+
+  async recent() {
+    const d = await this.api('/me/player/recently-played?limit=20');
+    const img = (list) => (list && list.length ? list[list.length > 1 ? 1 : 0].url : null);
+    const seen = new Set();
+    return ((d && d.items) || []).map((i) => i.track).filter(Boolean).filter((t) => !seen.has(t.uri) && seen.add(t.uri)).slice(0, 12).map((t) => ({
+      uri: t.uri, name: t.name, artists: (t.artists || []).map((a) => a.name).join(', '), image: img(t.album && t.album.images)
+    }));
+  }
+
+  // Move playback to this PC (when it plays on the phone, a speaker…).
+  async transfer() {
+    const { devices = [] } = await this.api('/me/player/devices');
+    const pc = devices.find((d) => d.type === 'Computer');
+    if (!pc) throw new Error('Spotify na PC nebeží');
+    await this.api('/me/player', { method: 'PUT', body: { device_ids: [pc.id], play: true } });
+    return pc.name;
+  }
+
+  // Play a playlist / album / artist (context), a track, or a list of tracks (rest of the queue).
   async play(uri) {
-    const body = /^spotify:track:/.test(uri) ? { uris: [uri] } : { context_uri: uri };
+    const body = Array.isArray(uri) ? { uris: uri.slice(0, 50) } : /^spotify:(track|episode):/.test(uri) ? { uris: [uri] } : { context_uri: uri };
     try {
       await this.api('/me/player/play', { method: 'PUT', body });
     } catch (e) {

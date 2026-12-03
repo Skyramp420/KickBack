@@ -85,7 +85,10 @@ contextBridge.exposeInMainWorld('kb', {
     shuffle: (on) => call('spotify:shuffle', on),
     repeat: (mode) => call('spotify:repeat', mode),
     seek: (ms) => call('spotify:seek', ms),
-    search: (q) => call('spotify:search', q)
+    search: (q) => call('spotify:search', q),
+    queue: () => call('spotify:queue'),
+    recent: () => call('spotify:recent'),
+    transfer: () => call('spotify:transfer')
   },
   viz: { request: () => call('viz:gesture') },
   quit: () => call('app:quit')

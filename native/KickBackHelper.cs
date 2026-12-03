@@ -1244,6 +1244,7 @@ namespace KickBack
                 e["title"] = t.ToString(); e["cls"] = c.ToString();
                 e["w"] = min ? 0 : w; e["h"] = min ? 0 : ht; e["mw"] = mw; e["mh"] = mh; e["cover"] = cover;
                 e["fg"] = h == fg; e["min"] = min; e["owned"] = GetWindow(h, 4) != IntPtr.Zero;
+                e["cap"] = (GetWindowLong(h, -16) & 0x00C00000) == 0x00C00000; // has a title bar (dialog / normal window)
                 wins.Add(e);
                 return true;
             }, IntPtr.Zero);
